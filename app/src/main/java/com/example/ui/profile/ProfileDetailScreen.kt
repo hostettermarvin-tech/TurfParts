@@ -43,7 +43,11 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingCart
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -89,6 +93,7 @@ import com.example.data.model.ProfilePartItem
 import com.example.data.model.ProfileServiceSchedule
 import com.example.data.model.ServiceLog
 import com.example.data.model.ServiceScheduleStatus
+import com.example.data.model.TempPurpose
 import com.example.ui.ai.AiPartsLookupSheet
 import com.example.ui.components.CategoryAvatar
 import com.example.ui.components.ServiceAlertBadge
@@ -135,6 +140,9 @@ fun ProfileDetailScreen(
     onAttachUnitPdf: (android.net.Uri) -> Unit,
     onUnlinkPdf: (Long) -> Unit,
     onGeneratePrintablePdf: ((PdfDocumentInfo) -> Unit) -> Unit,
+    isFetchingPdf: Boolean = false,
+    onFetchFullBreakdownPdf: () -> Unit = {},
+    onPromoteToFleet: () -> Unit = {},
     onAiSearch: (String) -> Unit,
     onAiReset: () -> Unit,
     onSaveAiSuggestion: (AiPartSuggestion) -> Unit,
@@ -245,7 +253,13 @@ fun ProfileDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            CategoryAvatar(iconKey = profile.categoryIconKey, size = 48.dp)
+                            CategoryAvatar(
+                                iconKey = profile.categoryIconKey,
+                                brand = profile.brand,
+                                model = profile.model,
+                                categoryName = profile.categoryName,
+                                size = 48.dp
+                            )
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -268,6 +282,45 @@ fun ProfileDetailScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+
+                        if (profile.isTemporary) {
+                            val purpose = TempPurpose.fromStored(profile.tempPurpose)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(WorkshopAmberContainer.copy(alpha = 0.7f))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Temporary · ${purpose.label}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onTertiaryContainer
+                                    )
+                                    if (profile.tempOwnerOrVendor.isNotBlank()) {
+                                        Text(
+                                            text = profile.tempOwnerOrVendor,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer
+                                        )
+                                    }
+                                }
+                                TextButton(
+                                    onClick = onPromoteToFleet,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("profile_promote_to_fleet_button")
+                                ) {
+                                    Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("To Fleet")
+                                }
                             }
                         }
 
@@ -425,6 +478,58 @@ fun ProfileDetailScreen(
                                 Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
                                 Text("Parts Sheet", maxLines = 1)
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onFetchFullBreakdownPdf,
+                                enabled = !isFetchingPdf,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("profile_fetch_full_pdf_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = TurfEmerald)
+                            ) {
+                                if (isFetchingPdf) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Fetching…", maxLines = 1)
+                                } else {
+                                    Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Fetch Full PDF", maxLines = 1)
+                                }
+                            }
+                            if (profile.sourceManualUrl.isNotBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(profile.sourceManualUrl))
+                                            context.startActivity(intent)
+                                        }.onFailure {
+                                            onShowMessage("Could not open browser for manufacturer site.")
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("profile_open_mfr_site_button"),
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, ForestGreen)
+                                ) {
+                                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Mfr Site", color = ForestGreen, maxLines = 1)
+                                }
                             }
                         }
                     }

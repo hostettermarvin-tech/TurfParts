@@ -220,7 +220,7 @@ fun KeypadScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Try 101 (Truck), 201 (Mower), or 301 (Blower)",
+                                        text = "Try 101 (Truck), 201 (Mower), or 902 (Winter Service)",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.weight(1f)
@@ -236,7 +236,13 @@ fun KeypadScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        CategoryAvatar(iconKey = unit.categoryIconKey, size = 46.dp)
+                                        CategoryAvatar(
+                                            iconKey = unit.categoryIconKey,
+                                            brand = unit.brand,
+                                            model = unit.model,
+                                            categoryName = unit.categoryName,
+                                            size = 46.dp
+                                        )
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "${unit.brand} ${unit.model}",
@@ -267,6 +273,21 @@ fun KeypadScreen(
                                                 label = "PDF Ready (${unit.primaryPdfPages} pg)",
                                                 onClick = { onOpenPdf(unit) }
                                             )
+                                        }
+                                        if (unit.isTemporary) {
+                                            val purpose = com.example.data.model.TempPurpose.fromStored(unit.tempPurpose)
+                                            Surface(
+                                                color = WorkshopAmberContainer,
+                                                shape = RoundedCornerShape(999.dp)
+                                            ) {
+                                                Text(
+                                                    text = "Temp · ${purpose.label}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                                                )
+                                            }
                                         }
                                         if (unit.worstServiceStatus != ServiceScheduleStatus.ON_TRACK) {
                                             ServiceAlertBadge(

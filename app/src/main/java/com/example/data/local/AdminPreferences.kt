@@ -27,6 +27,7 @@ class AdminPreferences(private val context: Context) {
         val IS_DEFAULT_PIN = booleanPreferencesKey("is_default_pin")
         val RECENT_UNITS = stringPreferencesKey("recent_units")
         val HAS_SEEDED = booleanPreferencesKey("has_seeded_v1")
+        val HAS_SEEDED_TEMP_V2 = booleanPreferencesKey("has_seeded_temp_v2")
 
         // Reserved for v2 self-hosted company server integration
         val STORAGE_MODE = stringPreferencesKey("storage_mode")
@@ -48,6 +49,10 @@ class AdminPreferences(private val context: Context) {
 
     val hasSeededFlow: Flow<Boolean> = context.adminDataStore.data.map { prefs ->
         prefs[Keys.HAS_SEEDED] ?: false
+    }
+
+    val hasSeededTempV2Flow: Flow<Boolean> = context.adminDataStore.data.map { prefs ->
+        prefs[Keys.HAS_SEEDED_TEMP_V2] ?: false
     }
 
     suspend fun ensureInitialized() {
@@ -97,6 +102,10 @@ class AdminPreferences(private val context: Context) {
 
     suspend fun markSeeded() {
         context.adminDataStore.edit { it[Keys.HAS_SEEDED] = true }
+    }
+
+    suspend fun markTempSeeded() {
+        context.adminDataStore.edit { it[Keys.HAS_SEEDED_TEMP_V2] = true }
     }
 
     suspend fun clearRecentUnits() {

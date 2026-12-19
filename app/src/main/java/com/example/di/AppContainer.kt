@@ -19,13 +19,16 @@ class AppContainer(context: Context) {
     private val snapshotExporter = DataSnapshotExporter(appContext, dataSource)
     val adminPreferences = AdminPreferences(appContext)
 
+    val partsAiService = PartsAiService()
+    private val manufacturerPdfFetcher = com.example.data.pdf.ManufacturerPdfFetcher(pdfStorageManager)
+
     val repository = EquipmentRepository(
         dataSource = dataSource,
         pdfAssets = pdfAssetProvider,
         pdfStorageManager = pdfStorageManager,
         snapshotExporter = snapshotExporter,
-        adminPreferences = adminPreferences
+        adminPreferences = adminPreferences,
+        partsAiService = partsAiService,
+        manufacturerPdfFetcher = manufacturerPdfFetcher
     )
-
-    val partsAiService = PartsAiService()
 }

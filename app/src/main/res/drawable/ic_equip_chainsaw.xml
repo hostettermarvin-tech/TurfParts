@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Rear trigger handle loop -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M1.6,12.2C1.6,11.32 2.32,10.6 3.2,10.6H5.6V16.6H3.2C2.32,16.6 1.6,15.88 1.6,15.0V12.2ZM3.0,12.1V15.1H4.5V12.1H3.0Z" />
+    <!-- Powerhead body -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M5.2,10.4C5.2,9.52 5.92,8.8 6.8,8.8H10.6C11.48,8.8 12.2,9.52 12.2,10.4V16.2C12.2,16.86 11.66,17.4 11.0,17.4H6.0C5.56,17.4 5.2,17.04 5.2,16.6V10.4Z" />
+    <!-- Top wrap handle -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M6.4,7.6C6.4,6.72 7.12,6.0 8.0,6.0H9.6V7.5H8.0C7.89,7.5 7.8,7.59 7.8,7.7V9.0H6.4V7.6Z" />
+    <!-- Tall front chain-brake hand guard -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M10.1,5.2C10.1,4.65 10.55,4.2 11.1,4.2C11.65,4.2 12.1,4.65 12.1,5.2V9.2H10.4L10.1,5.2Z" />
+    <!-- Long rounded guide bar with saw chain teeth -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M12.0,11.6H20.6C21.65,11.6 22.5,12.45 22.5,13.5C22.5,14.55 21.65,15.4 20.6,15.4H12.0V11.6Z" />
+    <!-- Chain teeth along top & bottom edges -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M13.0,10.5H14.2V11.6H13.0V10.5ZM15.4,10.5H16.6V11.6H15.4V10.5ZM17.8,10.5H19.0V11.6H17.8V10.5ZM13.0,15.4H14.2V16.5H13.0V15.4ZM15.4,15.4H16.6V16.5H15.4V15.4ZM17.8,15.4H19.0V16.5H17.8V15.4Z" />
+</vector>

@@ -12,6 +12,7 @@ import com.example.data.model.EquipmentStatus
 import com.example.data.model.IntervalUnit
 import com.example.data.model.PdfDocumentInfo
 import com.example.data.repository.EquipmentRepository
+import com.example.data.repository.ManualFetchOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,9 @@ class ProfileDetailViewModel(
 
     private val _message = MutableStateFlow<String?>(null)
     val message: StateFlow<String?> = _message.asStateFlow()
+
+    private val _isFetchingPdf = MutableStateFlow(false)
+    val isFetchingPdf: StateFlow<Boolean> = _isFetchingPdf.asStateFlow()
 
     fun consumeMessage() {
         _message.value = null
@@ -231,6 +235,35 @@ class ProfileDetailViewModel(
                 .onFailure { err ->
                     _message.value = err.message ?: "Could not generate PDF sheet"
                 }
+        }
+    }
+
+    fun fetchFullBreakdownPdf() {
+        if (_isFetchingPdf.value) return
+        viewModelScope.launch {
+            _isFetchingPdf.value = true
+            try {
+                when (val outcome = repository.fetchAndAttachFullBreakdownPdf(profileId)) {
+                    is ManualFetchOutcome.DownloadedOfficialPdf -> {
+                        _message.value = "Downloaded official manufacturer PDF (${outcome.pdf.pageCount} pg)."
+                    }
+                    is ManualFetchOutcome.GeneratedFullOfflinePdf -> {
+                        _message.value = "Direct download unavailable — saved full ${outcome.pdf.pageCount}-page offline breakdown (${outcome.partCount} parts, ${outcome.sectionCount} assemblies) & manufacturer link."
+                    }
+                    is ManualFetchOutcome.Failed -> {
+                        _message.value = outcome.message
+                    }
+                }
+            } finally {
+                _isFetchingPdf.value = false
+            }
+        }
+    }
+
+    fun promoteToFleet() {
+        viewModelScope.launch {
+            repository.promoteTempToFleet(profileId)
+            _message.value = "Moved to permanent Fleet."
         }
     }
 

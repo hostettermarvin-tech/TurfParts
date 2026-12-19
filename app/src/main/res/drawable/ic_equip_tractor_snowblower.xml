@@ -1,0 +1,39 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Lawn tractor seat & steering wheel -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M3.4,7.6C3.4,7.05 3.85,6.6 4.4,6.6H4.8C5.35,6.6 5.8,7.05 5.8,7.6V10.4H8.0C8.55,10.4 9.0,10.85 9.0,11.4H4.4C3.85,11.4 3.4,10.95 3.4,10.4V7.6Z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M8.6,8.0C8.7,7.5 9.2,7.2 9.7,7.3L10.4,7.45C10.9,7.55 11.2,8.05 11.1,8.55L10.6,10.8H8.9L9.3,9.0L8.6,8.0Z" />
+    <!-- Tractor hood & chassis -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M2.2,11.6H14.8C15.35,11.6 15.8,12.05 15.8,12.6V14.8H2.2V11.6Z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M9.6,9.8H14.4C15.17,9.8 15.8,10.43 15.8,11.2V12.0H9.6V9.8Z" />
+    <!-- Snowblower front auger housing -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M16.6,12.2H21.2C21.75,12.2 22.2,12.65 22.2,13.2V18.6C22.2,19.15 21.75,19.6 21.2,19.6H16.6V12.2ZM19.4,14.5A1.5,1.5 0,1 0,19.4 17.5A1.5,1.5 0,1 0,19.4 14.5Z" />
+    <!-- Curved snowblower discharge chute -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M17.4,7.4C17.4,6.4 18.2,5.6 19.2,5.6H20.8C21.35,5.6 21.8,6.05 21.8,6.6C21.8,7.15 21.35,7.6 20.8,7.6H19.4V12.2H17.4V7.4Z" />
+    <!-- Large rear tractor wheel -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M5.6,13.2A3.2,3.2 0,1 0,5.6 19.6A3.2,3.2 0,1 0,5.6 13.2ZM5.6,15.2A1.2,1.2 0,1 1,5.6 17.6A1.2,1.2 0,1 1,5.6 15.2Z" />
+    <!-- Small front tractor wheel -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M13.6,14.8A2.2,2.2 0,1 0,13.6 19.2A2.2,2.2 0,1 0,13.6 14.8ZM13.6,16.15A0.85,0.85 0,1 1,13.6 17.85A0.85,0.85 0,1 1,13.6 16.15Z" />
+</vector>

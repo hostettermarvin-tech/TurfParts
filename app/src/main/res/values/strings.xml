@@ -2,6 +2,7 @@
     <string name="app_name">TurfParts</string>
     <string name="nav_keypad">Keypad</string>
     <string name="nav_fleet">Fleet</string>
+    <string name="nav_temp">Temp</string>
     <string name="nav_admin">Admin</string>
     <string name="action_open_profile">Open Profile</string>
     <string name="action_open_pdf">Open PDF</string>

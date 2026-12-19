@@ -49,7 +49,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -99,12 +101,13 @@ fun AdminScreen(
     suggestedStartNumber: String,
     dataModeStatus: DataModeStatus,
     aiState: AiLookupState,
+    isFetchingPdf: Boolean = false,
     onUnlockPin: (String) -> Unit,
     onClearPinError: () -> Unit,
     onLockAdmin: () -> Unit,
     onSelectSubTab: (AdminSubTab) -> Unit,
     onRefreshSuggestedNumber: (EquipmentCategory) -> Unit,
-    onGenerateProfiles: (Long, Int, Int, Double, Int?) -> Unit,
+    onGenerateProfiles: (Long, Int, Int, Double, Int?, Boolean) -> Unit,
     onSaveCatalogPart: (Long, String, String, String, String, String, Double, String) -> Unit,
     onDeleteCatalogPart: (Long) -> Unit,
     onSaveRule: (Long, Long, String, String, String, String, String, MeterUnit, String, List<Pair<Long, Int>>, List<Triple<String, Double, Pair<IntervalUnit, Double>>>) -> Unit,
@@ -211,6 +214,7 @@ fun AdminScreen(
                     categories = categories,
                     rules = rules,
                     suggestedStartNumber = suggestedStartNumber,
+                    isFetchingPdf = isFetchingPdf,
                     onCategoryChanged = onRefreshSuggestedNumber,
                     onGenerate = onGenerateProfiles
                 )
@@ -512,8 +516,9 @@ private fun AutoGenerateCard(
     categories: List<EquipmentCategory>,
     rules: List<RuleTemplate>,
     suggestedStartNumber: String,
+    isFetchingPdf: Boolean,
     onCategoryChanged: (EquipmentCategory) -> Unit,
-    onGenerate: (Long, Int, Int, Double, Int?) -> Unit
+    onGenerate: (Long, Int, Int, Double, Int?, Boolean) -> Unit
 ) {
     var selectedCategory by remember(categories) { mutableStateOf(categories.firstOrNull()) }
     var catExpanded by remember { mutableStateOf(false) }
@@ -527,6 +532,7 @@ private fun AutoGenerateCard(
     var countText by remember { mutableStateOf("1") }
     var meterText by remember { mutableStateOf("0") }
     var yearText by remember { mutableStateOf("2026") }
+    var autoFetchPdf by remember { mutableStateOf(true) }
 
     LaunchedEffect(selectedCategory) {
         selectedCategory?.let { onCategoryChanged(it) }
@@ -623,21 +629,62 @@ private fun AutoGenerateCard(
                 )
             }
 
+            Surface(
+                color = ForestGreenContainer.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto-fetch full parts PDF",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = OnForestGreenContainer
+                        )
+                        Text(
+                            text = "Downloads manufacturer PDF or compiles offline breakdown.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnForestGreenContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Switch(
+                        checked = autoFetchPdf,
+                        onCheckedChange = { autoFetchPdf = it },
+                        modifier = Modifier.testTag("admin_autofetch_switch")
+                    )
+                }
+            }
+
             Button(
                 onClick = {
                     val rule = selectedRule ?: return@Button
                     val start = startNumber.toIntOrNull() ?: return@Button
                     val qty = countText.toIntOrNull()?.coerceIn(1, 20) ?: 1
-                    onGenerate(rule.id, start, qty, meterText.toDoubleOrNull() ?: 0.0, yearText.toIntOrNull())
+                    onGenerate(rule.id, start, qty, meterText.toDoubleOrNull() ?: 0.0, yearText.toIntOrNull(), autoFetchPdf)
                 },
-                enabled = selectedRule != null && startNumber.isNotBlank(),
+                enabled = !isFetchingPdf && selectedRule != null && startNumber.isNotBlank(),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("admin_generate_button"),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Generate Profile(s)")
+                if (isFetchingPdf) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Fetching Breakdown PDF…")
+                } else {
+                    Icon(Icons.Rounded.Add, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Generate Profile(s)")
+                }
             }
         }
     }
@@ -661,7 +708,13 @@ private fun RuleCard(
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CategoryAvatar(iconKey = rule.categoryIconKey, size = 40.dp)
+                CategoryAvatar(
+                    iconKey = rule.categoryIconKey,
+                    brand = rule.brand,
+                    model = rule.model,
+                    categoryName = rule.categoryName,
+                    size = 42.dp
+                )
                 Column(modifier = Modifier.weight(1f)) {
                     Text("${rule.brand} ${rule.model}", style = MaterialTheme.typography.titleSmall)
                     Text(

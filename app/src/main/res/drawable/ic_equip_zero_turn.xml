@@ -1,0 +1,40 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Tall rear ROPS roll bar (commercial zero-turn signature) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M2.8,5.0C2.8,4.45 3.25,4.0 3.8,4.0H5.5C6.05,4.0 6.5,4.45 6.5,5.0C6.5,5.55 6.05,6.0 5.5,6.0H4.6V11.6H2.8V5.0Z" />
+    <!-- Rear engine deck & cowling -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M2.0,11.2C2.0,10.65 2.45,10.2 3.0,10.2H6.4L7.2,12.4H2.0V11.2Z" />
+    <!-- High-back operator seat -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M6.3,8.1C6.3,7.55 6.75,7.1 7.3,7.1H7.6C8.15,7.1 8.6,7.55 8.6,8.1V11.0H10.6C11.15,11.0 11.6,11.45 11.6,12.0V12.4H7.5C6.84,12.4 6.3,11.86 6.3,11.2V8.1Z" />
+    <!-- Twin lap-bar steering levers -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M11.1,12.8L12.1,9.0C12.24,8.46 12.79,8.14 13.33,8.28C13.87,8.42 14.19,8.97 14.05,9.51L13.05,13.3H11.1V12.8Z" />
+    <!-- Main chassis rail & sloping footrest floorpan to front caster fork -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M8.8,12.6H12.8L18.9,13.6C19.55,13.71 20.03,14.27 20.03,14.93V16.8H18.45V15.05L12.5,14.2H9.0L8.8,12.6Z" />
+    <!-- Wide, low-slung floating commercial mowing deck tucked between axles -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M10.1,15.2H17.0C17.28,15.2 17.52,15.4 17.57,15.68L17.95,18.2C18.0,18.49 17.77,18.75 17.48,18.75H9.62C9.33,18.75 9.1,18.49 9.15,18.2L9.53,15.68C9.58,15.4 9.82,15.2 10.1,15.2Z" />
+    <!-- Large rear turf drive tire (bottom aligned at y=19.9) -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M5.7,13.1A3.4,3.4 0,1 0,5.7 19.9A3.4,3.4 0,1 0,5.7 13.1ZM5.7,15.15A1.35,1.35 0,1 1,5.7 17.85A1.35,1.35 0,1 1,5.7 15.15Z" />
+    <!-- Small front swivel caster wheel (bottom aligned at y=19.9) -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M19.8,16.5A1.7,1.7 0,1 0,19.8 19.9A1.7,1.7 0,1 0,19.8 16.5ZM19.8,17.6A0.6,0.6 0,1 1,19.8 18.8A0.6,0.6 0,1 1,19.8 17.6Z" />
+</vector>

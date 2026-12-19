@@ -1,0 +1,31 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Backpack frame & shoulder strap -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M2.5,5.6C2.5,4.7 3.2,4.0 4.1,4.0H5.5C6.1,4.0 6.5,4.45 6.5,5.0C6.5,5.55 6.05,6.0 5.5,6.0H4.5V18.0H5.6C6.15,18.0 6.6,18.45 6.6,19.0C6.6,19.55 6.15,20.0 5.6,20.0H4.1C3.2,20.0 2.5,19.3 2.5,18.4V5.6Z" />
+    <!-- Fan volute housing with intake grille cutout -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M9.6,6.8A4.8,4.8 0,1 0,9.6 16.4A4.8,4.8 0,1 0,9.6 6.8ZM9.6,9.5A2.1,2.1 0,1 1,9.6 13.7A2.1,2.1 0,1 1,9.6 9.5Z" />
+    <!-- Intake center hub dot -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M9.6,10.8A0.8,0.8 0,1 0,9.6 12.4A0.8,0.8 0,1 0,9.6 10.8Z" />
+    <!-- Top handle / fuel cap -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M8.0,5.2C8.0,4.65 8.45,4.2 9.0,4.2H10.5C11.05,4.2 11.5,4.65 11.5,5.2V6.4H8.0V5.2Z" />
+    <!-- Long tapered blower tube + nozzle -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M11.6,13.6L21.8,15.3C22.25,15.38 22.55,15.8 22.48,16.25L22.25,17.5C22.17,17.95 21.75,18.25 21.3,18.18L9.6,16.6V13.6H11.6Z" />
+    <!-- Pistol throttle grip on tube -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M15.2,11.6C15.2,11.05 15.65,10.6 16.2,10.6H17.2C17.75,10.6 18.2,11.05 18.2,11.6C18.2,12.15 17.75,12.6 17.2,12.6H16.8L16.3,14.6L14.5,14.3L15.2,11.6Z" />
+</vector>

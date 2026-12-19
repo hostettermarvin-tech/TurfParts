@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Rear handle loop -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M1.8,10.8C1.8,9.92 2.52,9.2 3.4,9.2H6.0V15.4H3.4C2.52,15.4 1.8,14.68 1.8,13.8V10.8ZM3.2,10.8V13.8H4.9V10.8H3.2Z" />
+    <!-- Motor & gearbox body -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M5.6,9.2C5.6,8.65 6.05,8.2 6.6,8.2H10.5C11.05,8.2 11.5,8.65 11.5,9.2V14.8C11.5,15.35 11.05,15.8 10.5,15.8H6.6C6.05,15.8 5.6,15.35 5.6,14.8V9.2Z" />
+    <!-- Top arched loop bale handle -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M7.0,7.2C7.0,6.1 7.9,5.2 9.0,5.2H9.8C10.9,5.2 11.8,6.1 11.8,7.2V8.6H10.4V7.3C10.4,6.91 10.09,6.6 9.7,6.6H9.1C8.71,6.6 8.4,6.91 8.4,7.3V8.6H7.0V7.2Z" />
+    <!-- Long double-sided toothed reciprocating blade bar -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M11.4,11.8H12.5V10.3H13.5V11.8H14.5V10.3H15.5V11.8H16.5V10.3H17.5V11.8H18.5V10.3H19.5V11.8H20.5V10.3H21.5V11.8H22.4V13.4H21.5V14.9H20.5V13.4H19.5V14.9H18.5V13.4H17.5V14.9H16.5V13.4H15.5V14.9H14.5V13.4H13.5V14.9H12.5V13.4H11.4V11.8Z" />
+</vector>

@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Stand-on rear control tower & operator platform -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M2.2,14.6H4.0V8.2C4.0,7.54 4.54,7.0 5.2,7.0H7.0C7.66,7.0 8.2,7.54 8.2,8.2V10.5H13.2C13.86,10.5 14.4,11.04 14.4,11.7V14.2H4.2V16.0H2.2V14.6Z" />
+    <!-- Loader boom arm angled forward -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M7.8,8.5L17.6,13.6L16.7,15.4L6.9,10.3L7.8,8.5Z" />
+    <!-- Front angled bucket -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M16.4,12.2L21.9,15.8C22.25,16.03 22.35,16.5 22.12,16.85L20.4,19.1C20.17,19.4 19.8,19.52 19.45,19.4L15.8,17.8L16.4,12.2Z" />
+    <!-- Continuous oval rubber track with hollow idler/roller circles -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M6.4,14.8H13.2C14.52,14.8 15.6,15.88 15.6,17.2C15.6,18.52 14.52,19.6 13.2,19.6H6.4C5.08,19.6 4.0,18.52 4.0,17.2C4.0,15.88 5.08,14.8 6.4,14.8ZM6.5,16.1A1.1,1.1 0,1 0,6.5 18.3A1.1,1.1 0,1 0,6.5 16.1ZM9.8,16.2A1.0,1.0 0,1 0,9.8 18.2A1.0,1.0 0,1 0,9.8 16.2ZM13.1,16.1A1.1,1.1 0,1 0,13.1 18.3A1.1,1.1 0,1 0,13.1 16.1Z" />
+</vector>

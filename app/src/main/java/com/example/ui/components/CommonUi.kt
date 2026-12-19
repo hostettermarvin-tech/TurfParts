@@ -11,19 +11,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.annotation.DrawableRes
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Air
-import androidx.compose.material.icons.rounded.Agriculture
 import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.Carpenter
-import androidx.compose.material.icons.rounded.ContentCut
-import androidx.compose.material.icons.rounded.Grass
-import androidx.compose.material.icons.rounded.LocalShipping
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import com.example.R
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,14 +50,39 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-fun categoryIcon(iconKey: String): ImageVector = when (iconKey.lowercase()) {
-    "truck" -> Icons.Rounded.LocalShipping
-    "mower" -> Icons.Rounded.Agriculture
-    "blower" -> Icons.Rounded.Air
-    "hedge" -> Icons.Rounded.ContentCut
-    "trimmer" -> Icons.Rounded.Grass
-    "chainsaw" -> Icons.Rounded.Carpenter
-    else -> Icons.Rounded.Build
+@DrawableRes
+fun equipmentIconRes(
+    iconKey: String,
+    brand: String = "",
+    model: String = "",
+    categoryName: String = ""
+): Int? {
+    val combined = "$brand $model $categoryName".lowercase()
+    return when {
+        // Specific machine overrides (so Rentals & Specialty units show their real silhouette)
+        "snowblower" in combined || "snow blower" in combined -> R.drawable.ic_equip_tractor_snowblower
+        "track loader" in combined || "skid" in combined || "mt100" in combined || "mt85" in combined || "bobcat" in combined -> R.drawable.ic_equip_mini_loader
+        "lawn tractor" in combined || "garden tractor" in combined -> R.drawable.ic_equip_tractor
+        "zero-turn" in combined || "zero turn" in combined || "scag" in combined || "exmark" in combined || "turf tiger" in combined || "lazer z" in combined -> R.drawable.ic_equip_zero_turn
+        "blower" in combined -> R.drawable.ic_equip_blower
+        "hedge" in combined -> R.drawable.ic_equip_hedge
+        "trimmer" in combined || "weedeater" in combined || "weed eater" in combined -> R.drawable.ic_equip_trimmer
+        "chainsaw" in combined || "chain saw" in combined -> R.drawable.ic_equip_chainsaw
+        "truck" in combined || "f-350" in combined || "f-250" in combined || "silverado" in combined || "dump" in combined -> R.drawable.ic_equip_truck
+        // Fallback by stored category iconKey
+        else -> when (iconKey.lowercase()) {
+            "truck" -> R.drawable.ic_equip_truck
+            "mower", "zero_turn", "zero-turn" -> R.drawable.ic_equip_zero_turn
+            "tractor" -> R.drawable.ic_equip_tractor
+            "loader", "skid_steer" -> R.drawable.ic_equip_mini_loader
+            "snowblower" -> R.drawable.ic_equip_tractor_snowblower
+            "blower" -> R.drawable.ic_equip_blower
+            "hedge" -> R.drawable.ic_equip_hedge
+            "trimmer" -> R.drawable.ic_equip_trimmer
+            "chainsaw" -> R.drawable.ic_equip_chainsaw
+            else -> null
+        }
+    }
 }
 
 fun formatCurrency(amount: Double): String =
@@ -86,9 +108,18 @@ fun CategoryAvatar(
     iconKey: String,
     modifier: Modifier = Modifier,
     size: Dp = 44.dp,
+    brand: String = "",
+    model: String = "",
+    categoryName: String = "",
     containerColor: Color = ForestGreenContainer,
     contentColor: Color = ForestGreen
 ) {
+    val drawableRes = equipmentIconRes(
+        iconKey = iconKey,
+        brand = brand,
+        model = model,
+        categoryName = categoryName
+    )
     Box(
         modifier = modifier
             .size(size)
@@ -96,12 +127,21 @@ fun CategoryAvatar(
             .background(containerColor),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = categoryIcon(iconKey),
-            contentDescription = null,
-            tint = contentColor,
-            modifier = Modifier.size(size * 0.54f)
-        )
+        if (drawableRes != null) {
+            Icon(
+                painter = painterResource(drawableRes),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(size * 0.68f)
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.Build,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(size * 0.56f)
+            )
+        }
     }
 }
 

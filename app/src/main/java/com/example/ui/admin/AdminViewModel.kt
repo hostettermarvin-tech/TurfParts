@@ -15,6 +15,7 @@ import com.example.data.model.MeterUnit
 import com.example.data.model.PartCatalogItem
 import com.example.data.model.RuleTemplate
 import com.example.data.repository.EquipmentRepository
+import com.example.data.repository.ManualFetchOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,9 @@ class AdminViewModel(
 
     private val _aiState = MutableStateFlow<AiLookupState>(AiLookupState.Idle)
     val aiState: StateFlow<AiLookupState> = _aiState.asStateFlow()
+
+    private val _isFetchingPdf = MutableStateFlow(false)
+    val isFetchingPdf: StateFlow<Boolean> = _isFetchingPdf.asStateFlow()
 
     val isDefaultPin: StateFlow<Boolean> = repository.adminPreferences.isDefaultPinFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
@@ -130,22 +134,53 @@ class AdminViewModel(
         count: Int,
         initialMeter: Double,
         modelYear: Int?,
+        autoFetchPdf: Boolean = true,
         onGenerated: (List<String>) -> Unit
     ) {
         viewModelScope.launch {
-            val created = repository.generateProfilesFromRule(
+            val created = repository.generateProfilesWithIdsFromRule(
                 ruleId = ruleId,
                 startUnitNumber = startUnitNumber,
                 count = count,
                 initialMeterReading = initialMeter,
                 modelYear = modelYear
             )
-            _message.value = if (created.isNotEmpty()) {
-                "Generated ${created.size} profile(s): ${created.joinToString(", ") { "#$it" }}"
-            } else {
-                "No profiles were created."
+            val labels = created.map { it.second }
+            if (created.isEmpty()) {
+                _message.value = "No profiles were created."
+                onGenerated(emptyList())
+                return@launch
             }
-            onGenerated(created)
+            if (!autoFetchPdf) {
+                _message.value = "Generated ${labels.size} profile(s): ${labels.joinToString(", ") { "#$it" }}"
+                onGenerated(labels)
+                return@launch
+            }
+            _isFetchingPdf.value = true
+            _message.value = "Created ${labels.joinToString(", ") { "#$it" }}. Fetching full parts breakdown PDF…"
+            var downloadedCount = 0
+            var fallbackCount = 0
+            var failedCount = 0
+            try {
+                // Limit batch auto-fetch to first 3 units to avoid hammering manufacturer sites / AI quota
+                created.take(3).forEach { (profileId, _) ->
+                    when (repository.fetchAndAttachFullBreakdownPdf(profileId)) {
+                        is ManualFetchOutcome.DownloadedOfficialPdf -> downloadedCount++
+                        is ManualFetchOutcome.GeneratedFullOfflinePdf -> fallbackCount++
+                        is ManualFetchOutcome.Failed -> failedCount++
+                    }
+                }
+                val summary = buildString {
+                    append("Generated ${labels.size} profile(s)")
+                    if (downloadedCount > 0) append(" · $downloadedCount official PDF(s)")
+                    if (fallbackCount > 0) append(" · $fallbackCount full offline IPL PDF(s)")
+                    if (failedCount > 0) append(" · $failedCount PDF fetch failed")
+                }
+                _message.value = summary
+            } finally {
+                _isFetchingPdf.value = false
+            }
+            onGenerated(labels)
         }
     }
 

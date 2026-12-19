@@ -113,6 +113,71 @@ class PdfStorageManager(private val context: Context) {
         )
     }
 
+    suspend fun saveFromStream(
+        input: java.io.InputStream,
+        suggestedBaseName: String,
+        title: String,
+        maxBytes: Long = 25L * 1024L * 1024L
+    ): Result<StoredPdfMetadata> = withContext(Dispatchers.IO) {
+        runCatching {
+            val safeName = suggestedBaseName.replace(Regex("[^a-zA-Z0-9_-]"), "_").lowercase().take(36)
+            val fileName = "${safeName}_${UUID.randomUUID().toString().take(8)}.pdf"
+            val destFile = File(pdfDir, fileName)
+            val digest = MessageDigest.getInstance("SHA-256")
+            var bytesWritten = 0L
+            val header = ByteArray(5)
+            var headerLen = 0
+
+            FileOutputStream(destFile).use { output ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    if (headerLen < header.size) {
+                        val copyCount = minOf(header.size - headerLen, read)
+                        System.arraycopy(buffer, 0, header, headerLen, copyCount)
+                        headerLen += copyCount
+                    }
+                    bytesWritten += read
+                    if (bytesWritten > maxBytes) {
+                        output.close()
+                        destFile.delete()
+                        error("PDF exceeds maximum allowed size (25 MB).")
+                    }
+                    output.write(buffer, 0, read)
+                    digest.update(buffer, 0, read)
+                }
+                output.flush()
+            }
+
+            val magic = String(header, 0, headerLen, Charsets.US_ASCII)
+            if (bytesWritten < 100L || !magic.startsWith("%PDF-")) {
+                destFile.delete()
+                error("Downloaded response was not a valid PDF file (likely an HTML page or login gate).")
+            }
+
+            val pageCount = try {
+                inspectPageCount(destFile)
+            } catch (e: Exception) {
+                destFile.delete()
+                throw IllegalStateException("Downloaded PDF could not be opened by PdfRenderer.", e)
+            }
+            if (pageCount <= 0) {
+                destFile.delete()
+                error("Downloaded PDF contains zero pages.")
+            }
+
+            val checksum = digest.digest().joinToString("") { "%02x".format(it) }
+            StoredPdfMetadata(
+                title = title,
+                relativePath = "pdfs/$fileName",
+                pageCount = pageCount,
+                fileSizeBytes = bytesWritten,
+                sha256Checksum = checksum
+            )
+        }
+    }
+
     fun inspectPageCount(file: File): Int {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->

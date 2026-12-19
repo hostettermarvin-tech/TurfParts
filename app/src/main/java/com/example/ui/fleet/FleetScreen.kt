@@ -348,7 +348,13 @@ private fun FleetUnitCard(
                     }
                 }
 
-                CategoryAvatar(iconKey = unit.categoryIconKey, size = 38.dp)
+                CategoryAvatar(
+                    iconKey = unit.categoryIconKey,
+                    brand = unit.brand,
+                    model = unit.model,
+                    categoryName = unit.categoryName,
+                    size = 40.dp
+                )
             }
 
             Row(

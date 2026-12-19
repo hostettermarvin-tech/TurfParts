@@ -45,7 +45,7 @@ class FleetViewModel(
         @Suppress("UNCHECKED_CAST")
         val categories = values[3] as List<EquipmentCategory>
         @Suppress("UNCHECKED_CAST")
-        val allProfiles = values[4] as List<EquipmentProfileSummary>
+        val allProfiles = (values[4] as List<EquipmentProfileSummary>).filter { !it.isTemporary }
         @Suppress("UNCHECKED_CAST")
         val searchIndex = values[5] as Map<Long, String>
 

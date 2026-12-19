@@ -16,9 +16,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Dialpad
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Handyman
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Dialpad
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -64,6 +66,8 @@ import com.example.ui.pdf.PdfViewerScreen
 import com.example.ui.pdf.PdfViewerViewModel
 import com.example.ui.profile.ProfileDetailScreen
 import com.example.ui.profile.ProfileDetailViewModel
+import com.example.ui.temp.TempMachinesScreen
+import com.example.ui.temp.TempMachinesViewModel
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.ForestGreenContainer
 import com.example.ui.theme.OnForestGreenContainer
@@ -73,6 +77,7 @@ import kotlinx.coroutines.launch
 private object Routes {
     const val KEYPAD = "keypad"
     const val FLEET = "fleet"
+    const val TEMP = "temp"
     const val ADMIN = "admin"
     const val PROFILE = "profile/{profileId}"
     const val PDF_VIEWER = "pdf/{pdfId}?profileId={profileId}"
@@ -126,6 +131,7 @@ private fun TurfPartsApp(container: AppContainer) {
         listOf(
             NavDestination(Routes.KEYPAD, R.string.nav_keypad, Icons.Rounded.Dialpad, Icons.Outlined.Dialpad, "nav_keypad"),
             NavDestination(Routes.FLEET, R.string.nav_fleet, Icons.Rounded.GridView, Icons.Outlined.GridView, "nav_fleet"),
+            NavDestination(Routes.TEMP, R.string.nav_temp, Icons.Rounded.Handyman, Icons.Outlined.Handyman, "nav_temp"),
             NavDestination(Routes.ADMIN, R.string.nav_admin, Icons.Rounded.AdminPanelSettings, Icons.Outlined.AdminPanelSettings, "nav_admin")
         )
     }
@@ -270,6 +276,17 @@ private fun TurfPartsApp(container: AppContainer) {
                             )
                         }
 
+                        composable(Routes.TEMP) {
+                            val vm: TempMachinesViewModel = viewModel(
+                                factory = simpleFactory { TempMachinesViewModel(container.repository) }
+                            )
+                            TempMachinesScreen(
+                                viewModel = vm,
+                                onOpenProfile = { profileId -> navController.navigate(Routes.profile(profileId)) },
+                                onOpenPdf = { profileId, pdfId -> navController.navigate(Routes.pdf(pdfId, profileId)) }
+                            )
+                        }
+
                         composable(Routes.ADMIN) {
                             val vm: AdminViewModel = viewModel(
                                 factory = simpleFactory {
@@ -286,6 +303,7 @@ private fun TurfPartsApp(container: AppContainer) {
                             val suggestedNum by vm.suggestedStartNumber.collectAsStateWithLifecycle()
                             val dataMode by vm.dataModeStatus.collectAsStateWithLifecycle()
                             val aiState by vm.aiState.collectAsStateWithLifecycle()
+                            val isFetchingPdf by vm.isFetchingPdf.collectAsStateWithLifecycle()
                             val msg by vm.message.collectAsStateWithLifecycle()
 
                             LaunchedEffect(msg) {
@@ -306,13 +324,14 @@ private fun TurfPartsApp(container: AppContainer) {
                                 suggestedStartNumber = suggestedNum,
                                 dataModeStatus = dataMode,
                                 aiState = aiState,
+                                isFetchingPdf = isFetchingPdf,
                                 onUnlockPin = vm::unlockWithPin,
                                 onClearPinError = vm::clearPinError,
                                 onLockAdmin = vm::lockAdmin,
                                 onSelectSubTab = vm::selectSubTab,
                                 onRefreshSuggestedNumber = vm::refreshSuggestedNumber,
-                                onGenerateProfiles = { ruleId, start, count, meter, year ->
-                                    vm.generateProfiles(ruleId, start, count, meter, year) { }
+                                onGenerateProfiles = { ruleId, start, count, meter, year, autoFetch ->
+                                    vm.generateProfiles(ruleId, start, count, meter, year, autoFetch) { }
                                 },
                                 onSaveCatalogPart = vm::saveCatalogPart,
                                 onDeleteCatalogPart = vm::deleteCatalogPart,
@@ -345,6 +364,7 @@ private fun TurfPartsApp(container: AppContainer) {
                             )
                             val profile by vm.profileFlow.collectAsStateWithLifecycle()
                             val aiState by vm.aiState.collectAsStateWithLifecycle()
+                            val isFetchingPdf by vm.isFetchingPdf.collectAsStateWithLifecycle()
                             val msg by vm.message.collectAsStateWithLifecycle()
 
                             LaunchedEffect(msg) {
@@ -377,6 +397,9 @@ private fun TurfPartsApp(container: AppContainer) {
                                 onAttachUnitPdf = vm::attachUnitPdf,
                                 onUnlinkPdf = vm::unlinkUnitPdf,
                                 onGeneratePrintablePdf = vm::generatePrintableSheet,
+                                isFetchingPdf = isFetchingPdf,
+                                onFetchFullBreakdownPdf = vm::fetchFullBreakdownPdf,
+                                onPromoteToFleet = vm::promoteToFleet,
                                 onAiSearch = vm::searchPartsWithAi,
                                 onAiReset = vm::resetAiState,
                                 onSaveAiSuggestion = vm::saveAiSuggestionToProfile,

@@ -67,3 +67,17 @@ object PartTypes {
         "Other"
     )
 }
+
+enum class TempPurpose(val label: String) {
+    RENTAL("Rental"),
+    WINTER_SERVICE("Winter Service"),
+    CUSTOM_JOB("Custom Job"),
+    CUSTOMER_REPAIR("Customer Repair");
+
+    companion object {
+        fun fromStored(value: String): TempPurpose =
+            entries.firstOrNull {
+                it.name.equals(value, ignoreCase = true) || it.label.equals(value, ignoreCase = true)
+            } ?: CUSTOM_JOB
+    }
+}
