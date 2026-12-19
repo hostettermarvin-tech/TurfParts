@@ -381,17 +381,14 @@ fun ProfileDetailScreen(
                 val primaryBreakdownUrl = remember(profile.brand, profile.model, profile.modelYear) {
                     ManufacturerPortals.buildPrimaryBreakdownUrl(profile.brand, profile.model, profile.modelYear)
                 }
-                val primaryBreakdownLabel = remember(profile.brand) {
-                    ManufacturerPortals.primaryBreakdownLabel(profile.brand)
+                val primaryBreakdownLabel = remember(profile.brand, profile.model, profile.modelYear) {
+                    ManufacturerPortals.primaryBreakdownLabel(profile.brand, profile.model, profile.modelYear)
                 }
                 val diagramsSearchUrl = remember(profile.brand, profile.model) {
                     ManufacturerPortals.buildPartsTreeSearchUrl(profile.brand, profile.model)
                 }
                 val pdfWebSearchUrl = remember(profile.brand, profile.model, profile.modelYear) {
                     ManufacturerPortals.buildDirectPdfSearchUrl(profile.brand, profile.model, profile.modelYear)
-                }
-                val cleanModelLabel = remember(profile.model) {
-                    ManufacturerPortals.cleanModelForSearch(profile.model)
                 }
 
                 fun openExternalUrl(url: String) {
@@ -400,10 +397,13 @@ fun ProfileDetailScreen(
                         return
                     }
                     runCatching {
-                        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
+                            addCategory(Intent.CATEGORY_BROWSABLE)
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
                         context.startActivity(intent)
                     }.onFailure {
-                        onShowMessage("Could not open browser.")
+                        onShowMessage("No browser found to open $url")
                     }
                 }
 
@@ -436,7 +436,7 @@ fun ProfileDetailScreen(
                             }
                         }
 
-                        // Primary One-Click Action: Instant real exploded diagrams / OEM catalog (no AI wait, no quota, no 404)
+                        // Primary One-Click Action: direct Google "<brand> <model> full parts breakdown" search
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Button(
                                 onClick = { openExternalUrl(primaryBreakdownUrl) },
@@ -456,7 +456,7 @@ fun ProfileDetailScreen(
                                 )
                             }
                             Text(
-                                text = "Opens $primaryBreakdownLabel for ${profile.brand} $cleanModelLabel",
+                                text = primaryBreakdownLabel,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = OnForestGreenContainer.copy(alpha = 0.8f),
                                 maxLines = 1,
