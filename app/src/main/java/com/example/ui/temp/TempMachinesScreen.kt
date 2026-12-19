@@ -18,12 +18,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -38,12 +40,17 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -52,6 +59,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,10 +69,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.ai.SerialDecodeResult
 import com.example.data.model.EquipmentCategory
 import com.example.data.model.EquipmentProfileSummary
 import com.example.data.model.MeterUnit
@@ -289,8 +300,11 @@ fun TempMachinesScreen(
             suggestedUnitNumber = state.suggestedUnitNumber,
             categories = state.categories,
             isBusy = state.isCreating,
+            onDecodeSerial = { serial, hintBrand, hintModel, cb ->
+                viewModel.decodeSerial(serial, hintBrand, hintModel, cb)
+            },
             onDismiss = { if (!state.isCreating) showAddDialog = false },
-            onCreate = { unit, catId, brand, model, year, serial, meter, meterUnit, purpose, owner, notes, autoFetch ->
+            onCreate = { unit, catId, brand, model, year, serial, meter, meterUnit, purpose, owner, notes, eng, oil, fuel, portal, autoFetch ->
                 viewModel.createTempMachine(
                     unitNumber = unit,
                     categoryId = catId,
@@ -303,6 +317,10 @@ fun TempMachinesScreen(
                     purpose = purpose,
                     ownerOrVendor = owner,
                     notes = notes,
+                    engineSpec = eng,
+                    oilSpec = oil,
+                    fuelSpec = fuel,
+                    sourceManualUrl = portal,
                     autoFetchPdf = autoFetch,
                     onCreated = { showAddDialog = false }
                 )
@@ -513,11 +531,13 @@ private fun TempMachineCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AddTempMachineDialog(
     suggestedUnitNumber: String,
     categories: List<EquipmentCategory>,
     isBusy: Boolean,
+    onDecodeSerial: (String, String, String, (Result<SerialDecodeResult>) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onCreate: (
         unit: String,
@@ -531,26 +551,93 @@ private fun AddTempMachineDialog(
         purpose: TempPurpose,
         owner: String,
         notes: String,
+        engineSpec: String,
+        oilSpec: String,
+        fuelSpec: String,
+        portalUrl: String,
         autoFetch: Boolean
     ) -> Unit
 ) {
     var unit by remember(suggestedUnitNumber) { mutableStateOf(suggestedUnitNumber) }
     var purpose by remember { mutableStateOf(TempPurpose.WINTER_SERVICE) }
+    var serial by remember { mutableStateOf("") }
     var brand by remember { mutableStateOf("") }
     var model by remember { mutableStateOf("") }
     var yearText by remember { mutableStateOf("") }
-    var serial by remember { mutableStateOf("") }
     var owner by remember { mutableStateOf("") }
     var meterText by remember { mutableStateOf("0") }
     var meterUnit by remember { mutableStateOf(MeterUnit.HOURS) }
     var notes by remember { mutableStateOf("") }
+    var engineSpec by remember { mutableStateOf("") }
+    var oilSpec by remember { mutableStateOf("") }
+    var fuelSpec by remember { mutableStateOf("") }
+    var portalUrl by remember { mutableStateOf("") }
     var autoFetchPdf by remember { mutableStateOf(true) }
+    var catExpanded by remember { mutableStateOf(false) }
     var selectedCategoryId by remember(categories) {
         mutableStateOf(
             categories.firstOrNull { it.name.contains("Specialty", ignoreCase = true) }?.id
                 ?: categories.firstOrNull()?.id
         )
     }
+
+    var isDecoding by remember { mutableStateOf(false) }
+    var decodeStatus by remember { mutableStateOf<String?>(null) }
+    var decodeError by remember { mutableStateOf<String?>(null) }
+    var lastAutoDecodedVin by remember { mutableStateOf("") }
+
+    fun triggerDecode() {
+        val clean = serial.trim().uppercase().replace(Regex("[\\s-]"), "")
+        if (clean.length < 4 || isDecoding) return
+        isDecoding = true
+        decodeError = null
+        decodeStatus = "Looking up serial / VIN details…"
+        onDecodeSerial(clean, brand.trim(), model.trim()) { res ->
+            isDecoding = false
+            res.onSuccess { decoded ->
+                if (decoded.brand.isNotBlank()) brand = decoded.brand
+                if (decoded.model.isNotBlank()) model = decoded.model
+                if (decoded.modelYear != null) yearText = decoded.modelYear.toString()
+                meterUnit = decoded.meterUnit
+                if (decoded.engineSpec.isNotBlank()) engineSpec = decoded.engineSpec
+                if (decoded.oilSpec.isNotBlank()) oilSpec = decoded.oilSpec
+                if (decoded.fuelSpec.isNotBlank()) fuelSpec = decoded.fuelSpec
+                if (decoded.officialPortalUrl.isNotBlank()) portalUrl = decoded.officialPortalUrl
+                if (decoded.categoryName.isNotBlank()) {
+                    categories.firstOrNull {
+                        it.name.equals(decoded.categoryName, ignoreCase = true) ||
+                            it.name.contains(decoded.categoryName, ignoreCase = true) ||
+                            decoded.categoryName.contains(it.name, ignoreCase = true)
+                    }?.let { selectedCategoryId = it.id }
+                }
+                decodeStatus = buildString {
+                    append("${decoded.sourceLabel} (${decoded.confidence})")
+                    if (decoded.duplicateUnitNumber != null) {
+                        append(" · Already on Unit #${decoded.duplicateUnitNumber}")
+                    }
+                    if (decoded.notes.isNotBlank()) append("\n${decoded.notes}")
+                }
+            }.onFailure { err ->
+                decodeStatus = null
+                decodeError = err.message ?: "Could not auto-fill from this serial number."
+            }
+        }
+    }
+
+    // Auto-trigger once when a complete 17-character VIN is entered
+    LaunchedEffect(serial) {
+        val clean = serial.trim().uppercase().replace(Regex("[\\s-]"), "")
+        if (clean.length == 17 &&
+            clean.matches(Regex("^[A-HJ-NPR-Z0-9]{17}$")) &&
+            clean != lastAutoDecodedVin &&
+            !isDecoding
+        ) {
+            lastAutoDecodedVin = clean
+            triggerDecode()
+        }
+    }
+
+    val selectedCat = categories.firstOrNull { it.id == selectedCategoryId }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -576,6 +663,63 @@ private fun AddTempMachineDialog(
                         )
                     }
                 }
+
+                // Serial # / VIN at the top with Auto-Fill
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedTextField(
+                        value = serial,
+                        onValueChange = { serial = it.uppercase() },
+                        label = { Text("Serial # or 17-char VIN") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Search
+                        ),
+                        keyboardActions = KeyboardActions(onSearch = { triggerDecode() }),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("temp_serial_input")
+                    )
+                    Button(
+                        onClick = { triggerDecode() },
+                        enabled = !isDecoding && serial.trim().length >= 4,
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
+                        modifier = Modifier
+                            .height(56.dp)
+                            .testTag("temp_autofill_serial_button")
+                    ) {
+                        if (isDecoding) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "Auto-fill from serial", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                if (decodeStatus != null || decodeError != null) {
+                    Surface(
+                        color = if (decodeError != null) MaterialTheme.colorScheme.errorContainer else ForestGreenContainer.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = decodeError ?: decodeStatus.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (decodeError != null) MaterialTheme.colorScheme.onErrorContainer else OnForestGreenContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = unit,
@@ -596,6 +740,32 @@ private fun AddTempMachineDialog(
                         modifier = Modifier.weight(0.58f)
                     )
                 }
+
+                ExposedDropdownMenuBox(expanded = catExpanded, onExpandedChange = { catExpanded = it }) {
+                    OutlinedTextField(
+                        value = selectedCat?.name ?: "Equipment",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Category") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catExpanded) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable),
+                        singleLine = true
+                    )
+                    ExposedDropdownMenu(expanded = catExpanded, onDismissRequest = { catExpanded = false }) {
+                        categories.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat.name) },
+                                onClick = {
+                                    selectedCategoryId = cat.id
+                                    catExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = brand,
                     onValueChange = { brand = it },
@@ -614,6 +784,20 @@ private fun AddTempMachineDialog(
                         .fillMaxWidth()
                         .testTag("temp_model_input")
                 )
+                if (engineSpec.isNotBlank() || oilSpec.isNotBlank() || fuelSpec.isNotBlank()) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Auto-filled specs", style = MaterialTheme.typography.labelSmall, color = ForestGreen, fontWeight = FontWeight.Bold)
+                            if (engineSpec.isNotBlank()) Text("Engine: $engineSpec", style = MaterialTheme.typography.bodySmall)
+                            if (oilSpec.isNotBlank()) Text("Oil: $oilSpec", style = MaterialTheme.typography.bodySmall)
+                            if (fuelSpec.isNotBlank()) Text("Fuel: $fuelSpec", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = owner,
                     onValueChange = { owner = it },
@@ -644,13 +828,6 @@ private fun AddTempMachineDialog(
                     }
                 }
                 OutlinedTextField(
-                    value = serial,
-                    onValueChange = { serial = it },
-                    label = { Text("Serial # (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text("Notes / Winter job list") },
@@ -674,7 +851,7 @@ private fun AddTempMachineDialog(
                                 color = OnForestGreenContainer
                             )
                             Text(
-                                text = "Downloads manufacturer PDF or compiles offline breakdown.",
+                                text = "Searches web for official PDF or compiles offline breakdown.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = OnForestGreenContainer.copy(alpha = 0.85f)
                             )
@@ -698,12 +875,16 @@ private fun AddTempMachineDialog(
                         brand.trim(),
                         model.trim(),
                         yearText.toIntOrNull(),
-                        serial.trim(),
+                        serial.trim().uppercase(),
                         meterText.toDoubleOrNull() ?: 0.0,
                         meterUnit,
                         purpose,
                         owner.trim(),
                         notes.trim(),
+                        engineSpec.trim(),
+                        oilSpec.trim(),
+                        fuelSpec.trim(),
+                        portalUrl.trim(),
                         autoFetchPdf
                     )
                 },

@@ -84,6 +84,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.AiLookupState
 import com.example.data.ai.AiPartSuggestion
+import com.example.data.ai.PartsAiService
 import com.example.data.model.EquipmentProfileDetail
 import com.example.data.model.EquipmentStatus
 import com.example.data.model.IntervalUnit
@@ -94,6 +95,7 @@ import com.example.data.model.ProfileServiceSchedule
 import com.example.data.model.ServiceLog
 import com.example.data.model.ServiceScheduleStatus
 import com.example.data.model.TempPurpose
+import com.example.data.repository.ManualFetchOutcome
 import com.example.ui.ai.AiPartsLookupSheet
 import com.example.ui.components.CategoryAvatar
 import com.example.ui.components.ServiceAlertBadge
@@ -141,6 +143,7 @@ fun ProfileDetailScreen(
     onUnlinkPdf: (Long) -> Unit,
     onGeneratePrintablePdf: ((PdfDocumentInfo) -> Unit) -> Unit,
     isFetchingPdf: Boolean = false,
+    pdfFetchStatus: ManualFetchOutcome? = null,
     onFetchFullBreakdownPdf: () -> Unit = {},
     onPromoteToFleet: () -> Unit = {},
     onAiSearch: (String) -> Unit,
@@ -509,14 +512,17 @@ fun ProfileDetailScreen(
                                     Text("Fetch Full PDF", maxLines = 1)
                                 }
                             }
-                            if (profile.sourceManualUrl.isNotBlank()) {
+                            val webLookupUrl = profile.sourceManualUrl.ifBlank {
+                                PartsAiService.buildWebPdfSearchUrl(profile.brand, profile.model, profile.modelYear)
+                            }
+                            if (webLookupUrl.isNotBlank()) {
                                 OutlinedButton(
                                     onClick = {
                                         runCatching {
-                                            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(profile.sourceManualUrl))
+                                            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(webLookupUrl))
                                             context.startActivity(intent)
                                         }.onFailure {
-                                            onShowMessage("Could not open browser for manufacturer site.")
+                                            onShowMessage("Could not open browser for PDF search.")
                                         }
                                     },
                                     modifier = Modifier
@@ -528,8 +534,36 @@ fun ProfileDetailScreen(
                                 ) {
                                     Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Mfr Site", color = ForestGreen, maxLines = 1)
+                                    Text(if (profile.sourceManualUrl.isNotBlank()) "Mfr Site" else "Web PDF", color = ForestGreen, maxLines = 1)
                                 }
+                            }
+                        }
+
+                        // Persistent inline fetch status so the user always sees what happened
+                        pdfFetchStatus?.let { status ->
+                            val isError = status is ManualFetchOutcome.Failed
+                            val bannerBg = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface
+                            val bannerFg = if (isError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface
+                            val statusText = when (status) {
+                                is ManualFetchOutcome.DownloadedOfficialPdf ->
+                                    "Official manufacturer PDF downloaded (${status.pdf.pageCount} pg)."
+                                is ManualFetchOutcome.GeneratedFullOfflinePdf ->
+                                    "Saved ${status.pdf.pageCount}-page offline breakdown (${status.partCount} parts across ${status.sectionCount} assemblies). ${status.fallbackReason}"
+                                is ManualFetchOutcome.Failed ->
+                                    "Fetch failed: ${status.message}"
+                            }
+                            Surface(
+                                color = bannerBg,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, if (isError) AlertRed.copy(alpha = 0.4f) else SageBorder),
+                                modifier = Modifier.fillMaxWidth().testTag("profile_pdf_fetch_status")
+                            ) {
+                                Text(
+                                    text = statusText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = bannerFg,
+                                    modifier = Modifier.padding(10.dp)
+                                )
                             }
                         }
                     }

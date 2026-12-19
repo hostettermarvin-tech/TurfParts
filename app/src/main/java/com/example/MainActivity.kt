@@ -330,8 +330,39 @@ private fun TurfPartsApp(container: AppContainer) {
                                 onLockAdmin = vm::lockAdmin,
                                 onSelectSubTab = vm::selectSubTab,
                                 onRefreshSuggestedNumber = vm::refreshSuggestedNumber,
-                                onGenerateProfiles = { ruleId, start, count, meter, year, autoFetch ->
-                                    vm.generateProfiles(ruleId, start, count, meter, year, autoFetch) { }
+                                onDecodeSerial = vm::decodeSerial,
+                                onGenerateProfiles = { ruleId, start, count, meter, year, autoFetch, serial, eng, oil, fuel, portal ->
+                                    vm.generateProfiles(
+                                        ruleId = ruleId,
+                                        startUnitNumber = start,
+                                        count = count,
+                                        initialMeter = meter,
+                                        modelYear = year,
+                                        autoFetchPdf = autoFetch,
+                                        serialNumber = serial,
+                                        engineSpecOverride = eng,
+                                        oilSpecOverride = oil,
+                                        fuelSpecOverride = fuel,
+                                        sourceManualUrlOverride = portal
+                                    ) { }
+                                },
+                                onCreateDirectFromSerial = { unit, catId, brand, model, year, serial, meter, meterUnit, eng, oil, fuel, notes, portal, autoFetch ->
+                                    vm.createDirectProfileFromSerial(
+                                        unitNumber = unit,
+                                        categoryId = catId,
+                                        brand = brand,
+                                        model = model,
+                                        modelYear = year,
+                                        serialNumber = serial,
+                                        initialMeter = meter,
+                                        meterUnit = meterUnit,
+                                        engineSpec = eng,
+                                        oilSpec = oil,
+                                        fuelSpec = fuel,
+                                        notes = notes,
+                                        sourceManualUrl = portal,
+                                        autoFetchPdf = autoFetch
+                                    ) { }
                                 },
                                 onSaveCatalogPart = vm::saveCatalogPart,
                                 onDeleteCatalogPart = vm::deleteCatalogPart,
@@ -365,6 +396,7 @@ private fun TurfPartsApp(container: AppContainer) {
                             val profile by vm.profileFlow.collectAsStateWithLifecycle()
                             val aiState by vm.aiState.collectAsStateWithLifecycle()
                             val isFetchingPdf by vm.isFetchingPdf.collectAsStateWithLifecycle()
+                            val pdfFetchStatus by vm.pdfFetchStatus.collectAsStateWithLifecycle()
                             val msg by vm.message.collectAsStateWithLifecycle()
 
                             LaunchedEffect(msg) {
@@ -398,6 +430,7 @@ private fun TurfPartsApp(container: AppContainer) {
                                 onUnlinkPdf = vm::unlinkUnitPdf,
                                 onGeneratePrintablePdf = vm::generatePrintableSheet,
                                 isFetchingPdf = isFetchingPdf,
+                                pdfFetchStatus = pdfFetchStatus,
                                 onFetchFullBreakdownPdf = vm::fetchFullBreakdownPdf,
                                 onPromoteToFleet = vm::promoteToFleet,
                                 onAiSearch = vm::searchPartsWithAi,

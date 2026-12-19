@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -65,10 +66,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.AiLookupState
 import com.example.data.ai.AiPartSuggestion
+import com.example.data.ai.SerialDecodeResult
 import com.example.data.model.DataModeStatus
 import com.example.data.model.EquipmentCategory
 import com.example.data.model.IntervalUnit
@@ -107,7 +111,9 @@ fun AdminScreen(
     onLockAdmin: () -> Unit,
     onSelectSubTab: (AdminSubTab) -> Unit,
     onRefreshSuggestedNumber: (EquipmentCategory) -> Unit,
-    onGenerateProfiles: (Long, Int, Int, Double, Int?, Boolean) -> Unit,
+    onDecodeSerial: (String, String, String, (Result<SerialDecodeResult>) -> Unit) -> Unit = { _, _, _, _ -> },
+    onGenerateProfiles: (Long, Int, Int, Double, Int?, Boolean, String, String, String, String, String) -> Unit,
+    onCreateDirectFromSerial: (String, Long, String, String, Int?, String, Double, MeterUnit, String, String, String, String, String, Boolean) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
     onSaveCatalogPart: (Long, String, String, String, String, String, Double, String) -> Unit,
     onDeleteCatalogPart: (Long) -> Unit,
     onSaveRule: (Long, Long, String, String, String, String, String, MeterUnit, String, List<Pair<Long, Int>>, List<Triple<String, Double, Pair<IntervalUnit, Double>>>) -> Unit,
@@ -216,7 +222,9 @@ fun AdminScreen(
                     suggestedStartNumber = suggestedStartNumber,
                     isFetchingPdf = isFetchingPdf,
                     onCategoryChanged = onRefreshSuggestedNumber,
-                    onGenerate = onGenerateProfiles
+                    onDecodeSerial = onDecodeSerial,
+                    onGenerate = onGenerateProfiles,
+                    onCreateDirectFromSerial = onCreateDirectFromSerial
                 )
             }
         }
@@ -518,7 +526,9 @@ private fun AutoGenerateCard(
     suggestedStartNumber: String,
     isFetchingPdf: Boolean,
     onCategoryChanged: (EquipmentCategory) -> Unit,
-    onGenerate: (Long, Int, Int, Double, Int?, Boolean) -> Unit
+    onDecodeSerial: (String, String, String, (Result<SerialDecodeResult>) -> Unit) -> Unit,
+    onGenerate: (Long, Int, Int, Double, Int?, Boolean, String, String, String, String, String) -> Unit,
+    onCreateDirectFromSerial: (String, Long, String, String, Int?, String, Double, MeterUnit, String, String, String, String, String, Boolean) -> Unit
 ) {
     var selectedCategory by remember(categories) { mutableStateOf(categories.firstOrNull()) }
     var catExpanded by remember { mutableStateOf(false) }
@@ -528,11 +538,72 @@ private fun AutoGenerateCard(
     var selectedRule by remember(matchingRules) { mutableStateOf(matchingRules.firstOrNull()) }
     var ruleExpanded by remember { mutableStateOf(false) }
 
+    var serialText by remember { mutableStateOf("") }
+    var decodedResult by remember { mutableStateOf<SerialDecodeResult?>(null) }
+    var isDecoding by remember { mutableStateOf(false) }
+    var decodeError by remember { mutableStateOf<String?>(null) }
+    var lastAutoDecodedVin by remember { mutableStateOf("") }
+    var useDirectFromDecoded by remember { mutableStateOf(false) }
+
     var startNumber by remember(suggestedStartNumber) { mutableStateOf(suggestedStartNumber) }
     var countText by remember { mutableStateOf("1") }
     var meterText by remember { mutableStateOf("0") }
     var yearText by remember { mutableStateOf("2026") }
     var autoFetchPdf by remember { mutableStateOf(true) }
+
+    fun triggerDecode() {
+        val clean = serialText.trim().uppercase().replace(Regex("[\\s-]"), "")
+        if (clean.length < 4 || isDecoding) return
+        isDecoding = true
+        decodeError = null
+        onDecodeSerial(clean, "", "") { res ->
+            isDecoding = false
+            res.onSuccess { decoded ->
+                decodedResult = decoded
+                if (decoded.modelYear != null) yearText = decoded.modelYear.toString()
+                countText = "1"
+                val matchedCat = categories.firstOrNull { cat ->
+                    decoded.categoryName.isNotBlank() && (
+                        cat.name.equals(decoded.categoryName, ignoreCase = true) ||
+                            cat.name.contains(decoded.categoryName, ignoreCase = true) ||
+                            decoded.categoryName.contains(cat.name, ignoreCase = true)
+                        )
+                }
+                if (matchedCat != null) {
+                    selectedCategory = matchedCat
+                }
+                val matchedRule = rules.firstOrNull { rule ->
+                    decoded.brand.isNotBlank() && decoded.model.isNotBlank() &&
+                        rule.brand.contains(decoded.brand, ignoreCase = true) &&
+                        (rule.model.contains(decoded.model, ignoreCase = true) || decoded.model.contains(rule.model, ignoreCase = true))
+                } ?: rules.firstOrNull { rule ->
+                    decoded.brand.isNotBlank() && rule.brand.equals(decoded.brand, ignoreCase = true) &&
+                        (matchedCat == null || rule.categoryId == matchedCat.id)
+                }
+                if (matchedRule != null) {
+                    selectedCategory = categories.firstOrNull { it.id == matchedRule.categoryId } ?: selectedCategory
+                    selectedRule = matchedRule
+                    useDirectFromDecoded = false
+                } else {
+                    useDirectFromDecoded = decoded.brand.isNotBlank() && decoded.model.isNotBlank()
+                }
+            }.onFailure { err ->
+                decodeError = err.message ?: "Could not auto-fill from this serial number."
+            }
+        }
+    }
+
+    LaunchedEffect(serialText) {
+        val clean = serialText.trim().uppercase().replace(Regex("[\\s-]"), "")
+        if (clean.length == 17 &&
+            clean.matches(Regex("^[A-HJ-NPR-Z0-9]{17}$")) &&
+            clean != lastAutoDecodedVin &&
+            !isDecoding
+        ) {
+            lastAutoDecodedVin = clean
+            triggerDecode()
+        }
+    }
 
     LaunchedEffect(selectedCategory) {
         selectedCategory?.let { onCategoryChanged(it) }
@@ -547,10 +618,108 @@ private fun AutoGenerateCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Auto-Generate Numbered Profiles", style = MaterialTheme.typography.titleMedium, color = ForestGreen)
             Text(
-                "Match by Category, Brand & Model to auto-populate parts, offline PDFs & servicing schedules.",
+                "Enter a Serial # or 17-char VIN to auto-fill specs, or match a Brand & Model rule.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = serialText,
+                    onValueChange = { serialText = it.uppercase() },
+                    label = { Text("Serial # or VIN (auto-fill)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        imeAction = ImeAction.Search
+                    ),
+                    keyboardActions = KeyboardActions(onSearch = { triggerDecode() }),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("admin_serial_input")
+                )
+                Button(
+                    onClick = { triggerDecode() },
+                    enabled = !isDecoding && serialText.trim().length >= 4,
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .height(56.dp)
+                        .testTag("admin_autofill_serial_button")
+                ) {
+                    if (isDecoding) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = "Auto-fill from serial", modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            decodeError?.let { err ->
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            decodedResult?.let { decoded ->
+                Surface(
+                    color = ForestGreenContainer.copy(alpha = 0.72f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "${decoded.sourceLabel} · ${decoded.confidence}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = OnForestGreenContainer
+                        )
+                        Text(
+                            text = "${decoded.modelYear ?: ""} ${decoded.brand} ${decoded.model}".trim().ifBlank { "Partial match" },
+                            style = MaterialTheme.typography.titleSmall,
+                            color = OnForestGreenContainer
+                        )
+                        val specs = listOfNotNull(
+                            decoded.engineSpec.takeIf { it.isNotBlank() }?.let { "Eng: $it" },
+                            decoded.oilSpec.takeIf { it.isNotBlank() }?.let { "Oil: $it" },
+                            decoded.fuelSpec.takeIf { it.isNotBlank() }?.let { "Fuel: $it" }
+                        ).joinToString(" · ")
+                        if (specs.isNotBlank()) {
+                            Text(specs, style = MaterialTheme.typography.bodySmall, color = OnForestGreenContainer)
+                        }
+                        if (decoded.notes.isNotBlank()) {
+                            Text(decoded.notes, style = MaterialTheme.typography.labelSmall, color = OnForestGreenContainer.copy(alpha = 0.85f))
+                        }
+                        if (decoded.brand.isNotBlank() && decoded.model.isNotBlank()) {
+                            TextButton(
+                                onClick = { useDirectFromDecoded = !useDirectFromDecoded },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    if (useDirectFromDecoded) "Using decoded details directly (tap to use Rule)" else "Use decoded details directly without Rule",
+                                    color = ForestGreen
+                                )
+                            }
+                        }
+                    }
+                }
+            }
 
             ExposedDropdownMenuBox(expanded = catExpanded, onExpandedChange = { catExpanded = it }) {
                 OutlinedTextField(
@@ -569,36 +738,38 @@ private fun AutoGenerateCard(
                 }
             }
 
-            ExposedDropdownMenuBox(expanded = ruleExpanded, onExpandedChange = { ruleExpanded = it }) {
-                OutlinedTextField(
-                    value = selectedRule?.let { "${it.brand} ${it.model}" } ?: "No rule for this category",
-                    onValueChange = {}, readOnly = true, label = { Text("2. Brand & Model Rule") },
-                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ruleExpanded) },
-                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable), singleLine = true
-                )
-                ExposedDropdownMenu(expanded = ruleExpanded, onDismissRequest = { ruleExpanded = false }) {
-                    matchingRules.forEach { rule ->
-                        DropdownMenuItem(text = { Text("${rule.brand} ${rule.model}") }, onClick = {
-                            selectedRule = rule
-                            ruleExpanded = false
-                        })
+            if (!useDirectFromDecoded) {
+                ExposedDropdownMenuBox(expanded = ruleExpanded, onExpandedChange = { ruleExpanded = it }) {
+                    OutlinedTextField(
+                        value = selectedRule?.let { "${it.brand} ${it.model}" } ?: "No rule for this category",
+                        onValueChange = {}, readOnly = true, label = { Text("2. Brand & Model Rule") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ruleExpanded) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable), singleLine = true
+                    )
+                    ExposedDropdownMenu(expanded = ruleExpanded, onDismissRequest = { ruleExpanded = false }) {
+                        matchingRules.forEach { rule ->
+                            DropdownMenuItem(text = { Text("${rule.brand} ${rule.model}") }, onClick = {
+                                selectedRule = rule
+                                ruleExpanded = false
+                            })
+                        }
                     }
                 }
-            }
 
-            selectedRule?.let { rule ->
-                Surface(
-                    color = SoftSageSurface,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text("Rule will auto-attach:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = ForestGreen)
-                        Text(
-                            "${rule.parts.size} parts  ·  ${rule.pdfs.size} offline PDF(s)  ·  ${rule.schedules.size} service schedule(s)",
-                            style = MonoStyles.Metric,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                selectedRule?.let { rule ->
+                    Surface(
+                        color = SoftSageSurface,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Rule will auto-attach:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = ForestGreen)
+                            Text(
+                                "${rule.parts.size} parts  ·  ${rule.pdfs.size} offline PDF(s)  ·  ${rule.schedules.size} service schedule(s)",
+                                style = MonoStyles.Metric,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }
@@ -612,7 +783,8 @@ private fun AutoGenerateCard(
                 OutlinedTextField(
                     value = countText, onValueChange = { countText = it.filter { c -> c.isDigit() }.take(2) },
                     label = { Text("Qty (1–20)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true, modifier = Modifier.weight(1f)
+                    singleLine = true, modifier = Modifier.weight(1f),
+                    enabled = !useDirectFromDecoded
                 )
             }
 
@@ -646,7 +818,7 @@ private fun AutoGenerateCard(
                             color = OnForestGreenContainer
                         )
                         Text(
-                            text = "Downloads manufacturer PDF or compiles offline breakdown.",
+                            text = "Searches web for official PDF or compiles offline breakdown.",
                             style = MaterialTheme.typography.bodySmall,
                             color = OnForestGreenContainer.copy(alpha = 0.85f)
                         )
@@ -662,12 +834,44 @@ private fun AutoGenerateCard(
 
             Button(
                 onClick = {
-                    val rule = selectedRule ?: return@Button
-                    val start = startNumber.toIntOrNull() ?: return@Button
-                    val qty = countText.toIntOrNull()?.coerceIn(1, 20) ?: 1
-                    onGenerate(rule.id, start, qty, meterText.toDoubleOrNull() ?: 0.0, yearText.toIntOrNull(), autoFetchPdf)
+                    val decoded = decodedResult
+                    if (useDirectFromDecoded && decoded != null && selectedCategory != null) {
+                        onCreateDirectFromSerial(
+                            startNumber.trim(),
+                            selectedCategory!!.id,
+                            decoded.brand,
+                            decoded.model,
+                            yearText.toIntOrNull() ?: decoded.modelYear,
+                            serialText.trim().uppercase(),
+                            meterText.toDoubleOrNull() ?: 0.0,
+                            decoded.meterUnit,
+                            decoded.engineSpec,
+                            decoded.oilSpec,
+                            decoded.fuelSpec,
+                            decoded.notes,
+                            decoded.officialPortalUrl,
+                            autoFetchPdf
+                        )
+                    } else {
+                        val rule = selectedRule ?: return@Button
+                        val start = startNumber.toIntOrNull() ?: return@Button
+                        val qty = countText.toIntOrNull()?.coerceIn(1, 20) ?: 1
+                        onGenerate(
+                            rule.id,
+                            start,
+                            qty,
+                            meterText.toDoubleOrNull() ?: 0.0,
+                            yearText.toIntOrNull(),
+                            autoFetchPdf,
+                            serialText.trim().uppercase(),
+                            decoded?.engineSpec.orEmpty(),
+                            decoded?.oilSpec.orEmpty(),
+                            decoded?.fuelSpec.orEmpty(),
+                            decoded?.officialPortalUrl.orEmpty()
+                        )
+                    }
                 },
-                enabled = !isFetchingPdf && selectedRule != null && startNumber.isNotBlank(),
+                enabled = !isFetchingPdf && startNumber.isNotBlank() && (useDirectFromDecoded || selectedRule != null),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("admin_generate_button"),
                 shape = RoundedCornerShape(14.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
@@ -683,7 +887,7 @@ private fun AutoGenerateCard(
                 } else {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Generate Profile(s)")
+                    Text(if (useDirectFromDecoded) "Create Profile From Serial" else "Generate Profile(s)")
                 }
             }
         }

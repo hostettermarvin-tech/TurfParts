@@ -20,6 +20,7 @@ class AppContainer(context: Context) {
     val adminPreferences = AdminPreferences(appContext)
 
     val partsAiService = PartsAiService()
+    val serialLookupService = com.example.data.ai.SerialLookupService(partsAiService)
     private val manufacturerPdfFetcher = com.example.data.pdf.ManufacturerPdfFetcher(pdfStorageManager)
 
     val repository = EquipmentRepository(
@@ -29,6 +30,7 @@ class AppContainer(context: Context) {
         snapshotExporter = snapshotExporter,
         adminPreferences = adminPreferences,
         partsAiService = partsAiService,
-        manufacturerPdfFetcher = manufacturerPdfFetcher
+        manufacturerPdfFetcher = manufacturerPdfFetcher,
+        serialLookupService = serialLookupService
     )
 }

@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ai.AiLookupState
 import com.example.data.ai.AiPartSuggestion
 import com.example.data.ai.PartsAiService
+import com.example.data.ai.SerialDecodeResult
 import com.example.data.model.DataModeStatus
 import com.example.data.model.EquipmentCategory
 import com.example.data.model.IntervalUnit
@@ -128,6 +129,17 @@ class AdminViewModel(
         }
     }
 
+    fun decodeSerial(
+        serial: String,
+        hintBrand: String = "",
+        hintModel: String = "",
+        onResult: (Result<SerialDecodeResult>) -> Unit
+    ) {
+        viewModelScope.launch {
+            onResult(repository.decodeSerialNumber(serial, hintBrand, hintModel))
+        }
+    }
+
     fun generateProfiles(
         ruleId: Long,
         startUnitNumber: Int,
@@ -135,6 +147,11 @@ class AdminViewModel(
         initialMeter: Double,
         modelYear: Int?,
         autoFetchPdf: Boolean = true,
+        serialNumber: String = "",
+        engineSpecOverride: String = "",
+        oilSpecOverride: String = "",
+        fuelSpecOverride: String = "",
+        sourceManualUrlOverride: String = "",
         onGenerated: (List<String>) -> Unit
     ) {
         viewModelScope.launch {
@@ -143,7 +160,12 @@ class AdminViewModel(
                 startUnitNumber = startUnitNumber,
                 count = count,
                 initialMeterReading = initialMeter,
-                modelYear = modelYear
+                modelYear = modelYear,
+                serialNumber = serialNumber,
+                engineSpecOverride = engineSpecOverride,
+                oilSpecOverride = oilSpecOverride,
+                fuelSpecOverride = fuelSpecOverride,
+                sourceManualUrlOverride = sourceManualUrlOverride
             )
             val labels = created.map { it.second }
             if (created.isEmpty()) {
@@ -156,32 +178,91 @@ class AdminViewModel(
                 onGenerated(labels)
                 return@launch
             }
-            _isFetchingPdf.value = true
-            _message.value = "Created ${labels.joinToString(", ") { "#$it" }}. Fetching full parts breakdown PDF…"
-            var downloadedCount = 0
-            var fallbackCount = 0
-            var failedCount = 0
+            fetchPdfsForCreatedProfiles(created, labels, onGenerated)
+        }
+    }
+
+    fun createDirectProfileFromSerial(
+        unitNumber: String,
+        categoryId: Long,
+        brand: String,
+        model: String,
+        modelYear: Int?,
+        serialNumber: String,
+        initialMeter: Double,
+        meterUnit: MeterUnit,
+        engineSpec: String,
+        oilSpec: String,
+        fuelSpec: String,
+        notes: String,
+        sourceManualUrl: String,
+        autoFetchPdf: Boolean,
+        onGenerated: (List<String>) -> Unit
+    ) {
+        viewModelScope.launch {
             try {
-                // Limit batch auto-fetch to first 3 units to avoid hammering manufacturer sites / AI quota
-                created.take(3).forEach { (profileId, _) ->
-                    when (repository.fetchAndAttachFullBreakdownPdf(profileId)) {
-                        is ManualFetchOutcome.DownloadedOfficialPdf -> downloadedCount++
-                        is ManualFetchOutcome.GeneratedFullOfflinePdf -> fallbackCount++
-                        is ManualFetchOutcome.Failed -> failedCount++
+                val id = repository.createDirectFleetProfile(
+                    unitNumber = unitNumber,
+                    categoryId = categoryId,
+                    brand = brand,
+                    model = model,
+                    modelYear = modelYear,
+                    serialNumber = serialNumber,
+                    meterReading = initialMeter,
+                    meterUnit = meterUnit,
+                    engineSpec = engineSpec,
+                    oilSpec = oilSpec,
+                    fuelSpec = fuelSpec,
+                    notes = notes,
+                    sourceManualUrl = sourceManualUrl
+                )
+                val labels = listOf(unitNumber.trim())
+                if (!autoFetchPdf) {
+                    _message.value = "Created Unit #$unitNumber from serial decode."
+                    onGenerated(labels)
+                } else {
+                    fetchPdfsForCreatedProfiles(listOf(id to unitNumber.trim()), labels, onGenerated)
+                }
+            } catch (e: Exception) {
+                _message.value = e.message ?: "Unable to create profile."
+            }
+        }
+    }
+
+    private suspend fun fetchPdfsForCreatedProfiles(
+        created: List<Pair<Long, String>>,
+        labels: List<String>,
+        onGenerated: (List<String>) -> Unit
+    ) {
+        _isFetchingPdf.value = true
+        _message.value = "Created ${labels.joinToString(", ") { "#$it" }}. Fetching full parts breakdown PDF…"
+        var downloadedCount = 0
+        var fallbackCount = 0
+        var failedCount = 0
+        var lastError = ""
+        try {
+            // Limit batch auto-fetch to first 3 units to avoid hammering manufacturer sites / AI quota
+            created.take(3).forEach { (profileId, _) ->
+                when (val outcome = repository.fetchAndAttachFullBreakdownPdf(profileId)) {
+                    is ManualFetchOutcome.DownloadedOfficialPdf -> downloadedCount++
+                    is ManualFetchOutcome.GeneratedFullOfflinePdf -> fallbackCount++
+                    is ManualFetchOutcome.Failed -> {
+                        failedCount++
+                        lastError = outcome.message
                     }
                 }
-                val summary = buildString {
-                    append("Generated ${labels.size} profile(s)")
-                    if (downloadedCount > 0) append(" · $downloadedCount official PDF(s)")
-                    if (fallbackCount > 0) append(" · $fallbackCount full offline IPL PDF(s)")
-                    if (failedCount > 0) append(" · $failedCount PDF fetch failed")
-                }
-                _message.value = summary
-            } finally {
-                _isFetchingPdf.value = false
             }
-            onGenerated(labels)
+            val summary = buildString {
+                append("Created ${labels.size} profile(s)")
+                if (downloadedCount > 0) append(" · $downloadedCount official PDF(s)")
+                if (fallbackCount > 0) append(" · $fallbackCount full offline IPL PDF(s)")
+                if (failedCount > 0) append(" · $failedCount PDF failed ($lastError)")
+            }
+            _message.value = summary
+        } finally {
+            _isFetchingPdf.value = false
         }
+        onGenerated(labels)
     }
 
     fun saveCategory(id: Long = 0L, name: String, iconKey: String, rangeStart: Int, rangeEnd: Int) {

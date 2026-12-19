@@ -46,8 +46,15 @@ class ProfileDetailViewModel(
     private val _isFetchingPdf = MutableStateFlow(false)
     val isFetchingPdf: StateFlow<Boolean> = _isFetchingPdf.asStateFlow()
 
+    private val _pdfFetchStatus = MutableStateFlow<ManualFetchOutcome?>(null)
+    val pdfFetchStatus: StateFlow<ManualFetchOutcome?> = _pdfFetchStatus.asStateFlow()
+
     fun consumeMessage() {
         _message.value = null
+    }
+
+    fun clearPdfFetchStatus() {
+        _pdfFetchStatus.value = null
     }
 
     fun updateStatus(status: EquipmentStatus) {
@@ -242,13 +249,16 @@ class ProfileDetailViewModel(
         if (_isFetchingPdf.value) return
         viewModelScope.launch {
             _isFetchingPdf.value = true
+            _pdfFetchStatus.value = null
             try {
-                when (val outcome = repository.fetchAndAttachFullBreakdownPdf(profileId)) {
+                val outcome = repository.fetchAndAttachFullBreakdownPdf(profileId)
+                _pdfFetchStatus.value = outcome
+                when (outcome) {
                     is ManualFetchOutcome.DownloadedOfficialPdf -> {
                         _message.value = "Downloaded official manufacturer PDF (${outcome.pdf.pageCount} pg)."
                     }
                     is ManualFetchOutcome.GeneratedFullOfflinePdf -> {
-                        _message.value = "Direct download unavailable — saved full ${outcome.pdf.pageCount}-page offline breakdown (${outcome.partCount} parts, ${outcome.sectionCount} assemblies) & manufacturer link."
+                        _message.value = "Saved full ${outcome.pdf.pageCount}-page offline breakdown (${outcome.partCount} parts, ${outcome.sectionCount} assemblies)."
                     }
                     is ManualFetchOutcome.Failed -> {
                         _message.value = outcome.message

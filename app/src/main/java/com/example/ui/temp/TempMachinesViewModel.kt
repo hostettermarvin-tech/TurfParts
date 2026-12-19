@@ -2,6 +2,7 @@ package com.example.ui.temp
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.ai.SerialDecodeResult
 import com.example.data.model.EquipmentCategory
 import com.example.data.model.EquipmentProfileSummary
 import com.example.data.model.MeterUnit
@@ -98,6 +99,22 @@ class TempMachinesViewModel(
         viewModelScope.launch { repository.recordUnitLookup(profile) }
     }
 
+    fun decodeSerial(
+        serial: String,
+        hintBrand: String,
+        hintModel: String,
+        onResult: (Result<SerialDecodeResult>) -> Unit
+    ) {
+        viewModelScope.launch {
+            val result = repository.decodeSerialNumber(
+                rawSerial = serial,
+                hintBrand = hintBrand,
+                hintModel = hintModel
+            )
+            onResult(result)
+        }
+    }
+
     fun createTempMachine(
         unitNumber: String,
         categoryId: Long?,
@@ -110,6 +127,10 @@ class TempMachinesViewModel(
         purpose: TempPurpose,
         ownerOrVendor: String,
         notes: String,
+        engineSpec: String,
+        oilSpec: String,
+        fuelSpec: String,
+        sourceManualUrl: String,
         autoFetchPdf: Boolean,
         onCreated: (Long) -> Unit
     ) {
@@ -129,20 +150,24 @@ class TempMachinesViewModel(
                     purpose = purpose,
                     ownerOrVendor = ownerOrVendor,
                     returnOrDueDate = null,
-                    notes = notes
+                    notes = notes,
+                    engineSpec = engineSpec,
+                    oilSpec = oilSpec,
+                    fuelSpec = fuelSpec,
+                    sourceManualUrl = sourceManualUrl
                 )
                 refreshSuggestedUnit()
                 if (autoFetchPdf) {
                     isFetchingPdf.value = true
-                    statusBanner.value = "Unit #$unitNumber created. Fetching full parts breakdown PDF..."
+                    statusBanner.value = "Unit #$unitNumber created. Fetching full parts breakdown PDF…"
                     val outcome = repository.fetchAndAttachFullBreakdownPdf(id)
                     statusBanner.value = when (outcome) {
                         is ManualFetchOutcome.DownloadedOfficialPdf ->
-                            "Attached official PDF (${outcome.pdf.pageCount} pages) to Unit #$unitNumber."
+                            "Attached official manufacturer PDF (${outcome.pdf.pageCount} pages) to Unit #$unitNumber."
                         is ManualFetchOutcome.GeneratedFullOfflinePdf ->
-                            "Saved full ${outcome.pdf.pageCount}-page offline breakdown (${outcome.partCount} parts across ${outcome.sectionCount} assemblies) for Unit #$unitNumber. Manufacturer link saved."
+                            "Saved full ${outcome.pdf.pageCount}-page offline breakdown (${outcome.partCount} parts across ${outcome.sectionCount} assemblies) for Unit #$unitNumber."
                         is ManualFetchOutcome.Failed ->
-                            "Unit #$unitNumber created, but PDF fetch failed: ${outcome.message}"
+                            "Unit #$unitNumber created. PDF fetch failed: ${outcome.message}"
                     }
                     isFetchingPdf.value = false
                 } else {

@@ -117,7 +117,7 @@ class PdfStorageManager(private val context: Context) {
         input: java.io.InputStream,
         suggestedBaseName: String,
         title: String,
-        maxBytes: Long = 25L * 1024L * 1024L
+        maxBytes: Long = 35L * 1024L * 1024L
     ): Result<StoredPdfMetadata> = withContext(Dispatchers.IO) {
         runCatching {
             val safeName = suggestedBaseName.replace(Regex("[^a-zA-Z0-9_-]"), "_").lowercase().take(36)
@@ -125,33 +125,53 @@ class PdfStorageManager(private val context: Context) {
             val destFile = File(pdfDir, fileName)
             val digest = MessageDigest.getInstance("SHA-256")
             var bytesWritten = 0L
-            val header = ByteArray(5)
-            var headerLen = 0
+
+            // Buffer initial bytes so PDFs with a leading BOM or blank line before %PDF- still validate cleanly.
+            val probeBuffer = java.io.ByteArrayOutputStream()
+            val temp = ByteArray(16 * 1024)
+            var foundHeader = false
 
             FileOutputStream(destFile).use { output ->
-                val buffer = ByteArray(16 * 1024)
                 while (true) {
-                    val read = input.read(buffer)
+                    val read = input.read(temp)
                     if (read <= 0) break
-                    if (headerLen < header.size) {
-                        val copyCount = minOf(header.size - headerLen, read)
-                        System.arraycopy(buffer, 0, header, headerLen, copyCount)
-                        headerLen += copyCount
+
+                    if (!foundHeader) {
+                        probeBuffer.write(temp, 0, read)
+                        val probe = probeBuffer.toByteArray()
+                        val markerIndex = findPdfMagicIndex(probe)
+                        if (markerIndex >= 0) {
+                            foundHeader = true
+                            val validLen = probe.size - markerIndex
+                            bytesWritten += validLen
+                            if (bytesWritten > maxBytes) {
+                                output.close()
+                                destFile.delete()
+                                error("PDF exceeds maximum allowed size (35 MB).")
+                            }
+                            output.write(probe, markerIndex, validLen)
+                            digest.update(probe, markerIndex, validLen)
+                            probeBuffer.reset()
+                        } else if (probe.size >= 1024) {
+                            output.close()
+                            destFile.delete()
+                            error("Downloaded response was not a valid PDF file (likely an HTML page or login gate).")
+                        }
+                    } else {
+                        bytesWritten += read
+                        if (bytesWritten > maxBytes) {
+                            output.close()
+                            destFile.delete()
+                            error("PDF exceeds maximum allowed size (35 MB).")
+                        }
+                        output.write(temp, 0, read)
+                        digest.update(temp, 0, read)
                     }
-                    bytesWritten += read
-                    if (bytesWritten > maxBytes) {
-                        output.close()
-                        destFile.delete()
-                        error("PDF exceeds maximum allowed size (25 MB).")
-                    }
-                    output.write(buffer, 0, read)
-                    digest.update(buffer, 0, read)
                 }
                 output.flush()
             }
 
-            val magic = String(header, 0, headerLen, Charsets.US_ASCII)
-            if (bytesWritten < 100L || !magic.startsWith("%PDF-")) {
+            if (!foundHeader || bytesWritten < 100L) {
                 destFile.delete()
                 error("Downloaded response was not a valid PDF file (likely an HTML page or login gate).")
             }
@@ -176,6 +196,22 @@ class PdfStorageManager(private val context: Context) {
                 sha256Checksum = checksum
             )
         }
+    }
+
+    private fun findPdfMagicIndex(bytes: ByteArray): Int {
+        val marker = "%PDF-".toByteArray(Charsets.US_ASCII)
+        val maxSearch = minOf(bytes.size - marker.size, 1024)
+        for (i in 0..maxSearch) {
+            var match = true
+            for (j in marker.indices) {
+                if (bytes[i + j] != marker[j]) {
+                    match = false
+                    break
+                }
+            }
+            if (match) return i
+        }
+        return -1
     }
 
     fun inspectPageCount(file: File): Int {
