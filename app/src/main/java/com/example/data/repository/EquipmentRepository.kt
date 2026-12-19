@@ -1,0 +1,978 @@
+package com.example.data.repository
+
+import android.content.Intent
+import android.net.Uri
+import com.example.data.local.AdminPreferences
+import com.example.data.local.EquipmentCategoryEntity
+import com.example.data.local.EquipmentProfileEntity
+import com.example.data.local.PartCatalogEntity
+import com.example.data.local.PartPurchaseEntity
+import com.example.data.local.PdfDocumentEntity
+import com.example.data.local.ProfilePartEntity
+import com.example.data.local.ProfilePdfEntity
+import com.example.data.local.ProfileServiceScheduleEntity
+import com.example.data.local.RulePartEntity
+import com.example.data.local.RulePdfEntity
+import com.example.data.local.RuleServiceScheduleEntity
+import com.example.data.local.RuleTemplateEntity
+import com.example.data.local.ServiceLogEntity
+import com.example.data.model.DataModeStatus
+import com.example.data.model.EquipmentCategory
+import com.example.data.model.EquipmentProfileDetail
+import com.example.data.model.EquipmentProfileSummary
+import com.example.data.model.EquipmentStatus
+import com.example.data.model.IntervalUnit
+import com.example.data.model.MeterUnit
+import com.example.data.model.PartCatalogItem
+import com.example.data.model.PartPurchase
+import com.example.data.model.PdfDocumentInfo
+import com.example.data.model.PdfSource
+import com.example.data.model.PdfVaultSummary
+import com.example.data.model.ProfilePartItem
+import com.example.data.model.ProfileServiceSchedule
+import com.example.data.model.RulePartItem
+import com.example.data.model.RuleScheduleItem
+import com.example.data.model.RuleTemplate
+import com.example.data.model.ServiceLog
+import com.example.data.model.ServiceScheduleStatus
+import com.example.data.pdf.PdfSheetGenerator
+import com.example.data.pdf.PdfStorageManager
+import com.example.data.pdf.SheetPartRow
+import com.example.data.pdf.SheetScheduleRow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+class EquipmentRepository(
+    private val dataSource: EquipmentDataSource,
+    private val pdfAssets: PdfAssetProvider,
+    val pdfStorageManager: PdfStorageManager,
+    private val snapshotExporter: DataSnapshotExporter,
+    val adminPreferences: AdminPreferences
+) {
+
+    suspend fun ensureSeeded() {
+        adminPreferences.ensureInitialized()
+        val seeded = adminPreferences.hasSeededFlow.first()
+        if (!seeded && dataSource.getAllCategories().isEmpty()) {
+            SeedDataFactory.seedInitialFleet(dataSource, pdfAssets)
+            adminPreferences.markSeeded()
+        }
+    }
+
+    // --- Reactive Domain Flows ---
+
+    val categoriesFlow: Flow<List<EquipmentCategory>> = dataSource.observeCategories().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val partsCatalogFlow: Flow<List<PartCatalogItem>> = dataSource.observePartsCatalog().map { list ->
+        list.map { it.toDomain() }
+    }
+
+    val pdfDocumentsFlow: Flow<List<PdfDocumentInfo>> = dataSource.observePdfDocuments().map { list ->
+        list.map { it.toDomain(fileExists = pdfAssets.existsLocally(it.relativePath)) }
+    }
+
+    val ruleTemplatesFlow: Flow<List<RuleTemplate>> = combine(
+        dataSource.observeRuleTemplates(),
+        dataSource.observeCategories(),
+        dataSource.observeAllRuleParts(),
+        dataSource.observePartsCatalog(),
+        dataSource.observeAllRulePdfs(),
+        dataSource.observePdfDocuments(),
+        dataSource.observeAllRuleSchedules(),
+        dataSource.observeProfiles()
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val rules = values[0] as List<RuleTemplateEntity>
+        @Suppress("UNCHECKED_CAST")
+        val categories = (values[1] as List<EquipmentCategoryEntity>).associateBy { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val ruleParts = values[2] as List<RulePartEntity>
+        @Suppress("UNCHECKED_CAST")
+        val catalogParts = (values[3] as List<PartCatalogEntity>).associateBy { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val rulePdfs = values[4] as List<RulePdfEntity>
+        @Suppress("UNCHECKED_CAST")
+        val pdfDocs = (values[5] as List<PdfDocumentEntity>).associateBy { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val ruleSchedules = values[6] as List<RuleServiceScheduleEntity>
+        @Suppress("UNCHECKED_CAST")
+        val profiles = values[7] as List<EquipmentProfileEntity>
+
+        val partsByRule = ruleParts.groupBy { it.ruleId }
+        val pdfsByRule = rulePdfs.groupBy { it.ruleId }
+        val schedByRule = ruleSchedules.groupBy { it.ruleId }
+        val countByRule = profiles.mapNotNull { it.ruleId }.groupingBy { it }.eachCount()
+
+        rules.map { rule ->
+            val cat = categories[rule.categoryId]
+            RuleTemplate(
+                id = rule.id,
+                syncId = rule.syncId,
+                categoryId = rule.categoryId,
+                categoryName = cat?.name ?: "Equipment",
+                categoryIconKey = cat?.iconKey ?: "mower",
+                brand = rule.brand,
+                model = rule.model,
+                engineSpec = rule.engineSpec,
+                oilSpec = rule.oilSpec,
+                fuelSpec = rule.fuelSpec,
+                defaultMeterUnit = MeterUnit.fromStored(rule.defaultMeterUnit),
+                notes = rule.notes,
+                parts = partsByRule[rule.id].orEmpty().mapNotNull { rp ->
+                    catalogParts[rp.partId]?.let { cp ->
+                        RulePartItem(part = cp.toDomain(), quantity = rp.quantity)
+                    }
+                },
+                pdfs = pdfsByRule[rule.id].orEmpty()
+                    .sortedBy { it.sortOrder }
+                    .mapNotNull { link ->
+                        pdfDocs[link.pdfDocumentId]?.toDomain(
+                            fileExists = pdfAssets.existsLocally(pdfDocs[link.pdfDocumentId]!!.relativePath)
+                        )
+                    },
+                schedules = schedByRule[rule.id].orEmpty().map { it.toDomain() },
+                matchingProfileCount = countByRule[rule.id] ?: 0
+            )
+        }
+    }
+
+    val profileSummariesFlow: Flow<List<EquipmentProfileSummary>> = combine(
+        dataSource.observeProfiles(),
+        dataSource.observeCategories(),
+        dataSource.observeAllProfileParts(),
+        dataSource.observeAllProfilePdfs(),
+        dataSource.observePdfDocuments(),
+        dataSource.observeAllProfileSchedules()
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val profiles = values[0] as List<EquipmentProfileEntity>
+        @Suppress("UNCHECKED_CAST")
+        val categories = (values[1] as List<EquipmentCategoryEntity>).associateBy { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val allParts = values[2] as List<ProfilePartEntity>
+        @Suppress("UNCHECKED_CAST")
+        val allPdfs = values[3] as List<ProfilePdfEntity>
+        @Suppress("UNCHECKED_CAST")
+        val pdfDocs = (values[4] as List<PdfDocumentEntity>).associateBy { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val allSchedules = values[5] as List<ProfileServiceScheduleEntity>
+
+        val partsByProfile = allParts.groupBy { it.profileId }
+        val pdfsByProfile = allPdfs.groupBy { it.profileId }
+        val schedByProfile = allSchedules.groupBy { it.profileId }
+
+        profiles.map { p ->
+            val cat = categories[p.categoryId]
+            val linkedPdfs = pdfsByProfile[p.id].orEmpty()
+                .sortedWith(compareBy({ it.isCustomOverride }, { it.sortOrder }))
+                .mapNotNull { pdfDocs[it.pdfDocumentId] }
+            val primaryPdf = linkedPdfs.firstOrNull()
+            val computedSchedules = schedByProfile[p.id].orEmpty()
+                .map { it.toDomain(p.currentMeterReading) }
+            val overdue = computedSchedules.count { it.status == ServiceScheduleStatus.OVERDUE }
+            val dueSoon = computedSchedules.count { it.status == ServiceScheduleStatus.DUE_SOON }
+            val worst = when {
+                overdue > 0 -> ServiceScheduleStatus.OVERDUE
+                dueSoon > 0 -> ServiceScheduleStatus.DUE_SOON
+                else -> ServiceScheduleStatus.ON_TRACK
+            }
+
+            EquipmentProfileSummary(
+                id = p.id,
+                syncId = p.syncId,
+                unitNumber = p.unitNumber,
+                categoryId = p.categoryId,
+                categoryName = cat?.name ?: "Equipment",
+                categoryIconKey = cat?.iconKey ?: "mower",
+                ruleId = p.ruleId,
+                brand = p.brand,
+                model = p.model,
+                serialNumber = p.serialNumber,
+                modelYear = p.modelYear,
+                status = EquipmentStatus.fromStored(p.status),
+                currentMeterReading = p.currentMeterReading,
+                meterUnit = MeterUnit.fromStored(p.meterUnit),
+                partCount = partsByProfile[p.id].orEmpty().size,
+                pdfCount = linkedPdfs.size,
+                primaryPdfId = primaryPdf?.id,
+                primaryPdfTitle = primaryPdf?.title,
+                primaryPdfPages = primaryPdf?.pageCount ?: 0,
+                worstServiceStatus = worst,
+                overdueCount = overdue,
+                dueSoonCount = dueSoon,
+                isAutoGenerated = p.isAutoGenerated,
+                lastLookedUpAt = p.lastLookedUpAt
+            )
+        }
+    }
+
+    // Reverse search map: profileId -> searchable text of parts & PDFs
+    val profileSearchIndexFlow: Flow<Map<Long, String>> = combine(
+        dataSource.observeAllProfileParts(),
+        dataSource.observeAllProfilePdfs(),
+        dataSource.observePdfDocuments()
+    ) { parts, pdfLinks, docs ->
+        val docMap = docs.associateBy { it.id }
+        val partsText = parts.groupBy { it.profileId }.mapValues { (_, list) ->
+            list.joinToString(" ") { "${it.oemNumber} ${it.altNumber} ${it.name} ${it.supplier}" }
+        }
+        val pdfText = pdfLinks.groupBy { it.profileId }.mapValues { (_, list) ->
+            list.mapNotNull { docMap[it.pdfDocumentId]?.title }.joinToString(" ")
+        }
+        val ids = partsText.keys + pdfText.keys
+        ids.associateWith { id -> "${partsText[id].orEmpty()} ${pdfText[id].orEmpty()}".lowercase() }
+    }
+
+    fun observeProfileDetail(profileId: Long): Flow<EquipmentProfileDetail?> = combine(
+        dataSource.observeProfileById(profileId),
+        dataSource.observeCategories(),
+        dataSource.observeProfileParts(profileId),
+        dataSource.observeProfilePdfs(profileId),
+        dataSource.observePdfDocuments(),
+        dataSource.observePurchasesForProfile(profileId),
+        dataSource.observeSchedulesForProfile(profileId),
+        dataSource.observeServiceLogsForProfile(profileId)
+    ) { values ->
+        val profile = values[0] as EquipmentProfileEntity? ?: return@combine null
+        @Suppress("UNCHECKED_CAST")
+        val categories = (values[1] as List<EquipmentCategoryEntity>).associateBy { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val parts = values[2] as List<ProfilePartEntity>
+        @Suppress("UNCHECKED_CAST")
+        val pdfLinks = values[3] as List<ProfilePdfEntity>
+        @Suppress("UNCHECKED_CAST")
+        val pdfDocs = (values[4] as List<PdfDocumentEntity>).associateBy { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val purchases = values[5] as List<PartPurchaseEntity>
+        @Suppress("UNCHECKED_CAST")
+        val schedules = values[6] as List<ProfileServiceScheduleEntity>
+        @Suppress("UNCHECKED_CAST")
+        val logs = values[7] as List<ServiceLogEntity>
+
+        val cat = categories[profile.categoryId]
+        EquipmentProfileDetail(
+            id = profile.id,
+            syncId = profile.syncId,
+            unitNumber = profile.unitNumber,
+            categoryId = profile.categoryId,
+            categoryName = cat?.name ?: "Equipment",
+            categoryIconKey = cat?.iconKey ?: "mower",
+            ruleId = profile.ruleId,
+            brand = profile.brand,
+            model = profile.model,
+            serialNumber = profile.serialNumber,
+            modelYear = profile.modelYear,
+            status = EquipmentStatus.fromStored(profile.status),
+            currentMeterReading = profile.currentMeterReading,
+            meterUnit = MeterUnit.fromStored(profile.meterUnit),
+            engineSpec = profile.engineSpec,
+            oilSpec = profile.oilSpec,
+            fuelSpec = profile.fuelSpec,
+            customNotes = profile.customNotes,
+            isAutoGenerated = profile.isAutoGenerated,
+            lastLookedUpAt = profile.lastLookedUpAt,
+            createdAt = profile.createdAt,
+            parts = parts.map { it.toDomain() },
+            pdfs = pdfLinks.mapNotNull { link ->
+                pdfDocs[link.pdfDocumentId]?.let { doc ->
+                    doc.toDomain(
+                        isCustomOverride = link.isCustomOverride,
+                        fileExists = pdfAssets.existsLocally(doc.relativePath)
+                    )
+                }
+            },
+            purchases = purchases.map { it.toDomain() },
+            schedules = schedules.map { it.toDomain(profile.currentMeterReading) },
+            serviceLogs = logs.map { it.toDomain() }
+        )
+    }
+
+    val dataModeStatusFlow: Flow<DataModeStatus> = combine(
+        dataSource.observeCategories(),
+        dataSource.observeRuleTemplates(),
+        dataSource.observePartsCatalog(),
+        dataSource.observeProfiles(),
+        dataSource.observeAllPurchases(),
+        dataSource.observeAllServiceLogs(),
+        dataSource.observePdfDocuments()
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
+        val cats = values[0] as List<EquipmentCategoryEntity>
+        @Suppress("UNCHECKED_CAST")
+        val rules = values[1] as List<RuleTemplateEntity>
+        @Suppress("UNCHECKED_CAST")
+        val catalog = values[2] as List<PartCatalogEntity>
+        @Suppress("UNCHECKED_CAST")
+        val profiles = values[3] as List<EquipmentProfileEntity>
+        @Suppress("UNCHECKED_CAST")
+        val purchases = values[4] as List<PartPurchaseEntity>
+        @Suppress("UNCHECKED_CAST")
+        val logs = values[5] as List<ServiceLogEntity>
+        @Suppress("UNCHECKED_CAST")
+        val pdfs = values[6] as List<PdfDocumentEntity>
+
+        val missing = pdfs.count { !pdfAssets.existsLocally(it.relativePath) }
+        DataModeStatus(
+            categoryCount = cats.size,
+            ruleCount = rules.size,
+            catalogPartCount = catalog.size,
+            profileCount = profiles.size,
+            purchaseCount = purchases.size,
+            serviceLogCount = logs.size,
+            pdfVault = PdfVaultSummary(
+                totalDocuments = pdfs.size,
+                importedCount = pdfs.count { PdfSource.fromStored(it.source) == PdfSource.IMPORTED },
+                generatedCount = pdfs.count { PdfSource.fromStored(it.source) == PdfSource.GENERATED },
+                totalBytes = pdfs.sumOf { it.fileSizeBytes },
+                missingFilesCount = missing
+            )
+        )
+    }
+
+    // --- Profile Lookup & Actions ---
+
+    suspend fun recordUnitLookup(profile: EquipmentProfileSummary) {
+        dataSource.touchProfileLookup(profile.id)
+        adminPreferences.recordRecentUnit(profile.unitNumber)
+    }
+
+    suspend fun updateProfileStatus(profileId: Long, status: EquipmentStatus) {
+        val current = dataSource.getProfileById(profileId) ?: return
+        dataSource.saveProfile(current.copy(status = status.name))
+    }
+
+    suspend fun updateProfileMeter(profileId: Long, newReading: Double) {
+        val current = dataSource.getProfileById(profileId) ?: return
+        dataSource.saveProfile(current.copy(currentMeterReading = newReading.coerceAtLeast(0.0)))
+    }
+
+    suspend fun updateProfileNotes(profileId: Long, notes: String, serial: String) {
+        val current = dataSource.getProfileById(profileId) ?: return
+        dataSource.saveProfile(current.copy(customNotes = notes.trim(), serialNumber = serial.trim()))
+    }
+
+    suspend fun saveCustomProfilePart(
+        profileId: Long,
+        partId: Long = 0L,
+        oemNumber: String,
+        altNumber: String,
+        name: String,
+        partType: String,
+        supplier: String,
+        unitCost: Double,
+        quantity: Int,
+        notes: String
+    ) {
+        dataSource.saveProfilePart(
+            ProfilePartEntity(
+                id = partId,
+                profileId = profileId,
+                oemNumber = oemNumber.trim(),
+                altNumber = altNumber.trim(),
+                name = name.trim(),
+                partType = partType,
+                supplier = supplier.trim(),
+                unitCost = unitCost.coerceAtLeast(0.0),
+                quantity = quantity.coerceAtLeast(1),
+                notes = notes.trim(),
+                isCustomOverride = true
+            )
+        )
+    }
+
+    suspend fun deleteProfilePart(partId: Long) = dataSource.deleteProfilePart(partId)
+
+    suspend fun deleteProfile(profileId: Long) = dataSource.deleteProfile(profileId)
+
+    // --- Purchase History CRUD ---
+
+    suspend fun savePurchase(
+        id: Long = 0L,
+        profileId: Long,
+        catalogPartId: Long?,
+        oemNumber: String,
+        partName: String,
+        quantity: Int,
+        unitCost: Double,
+        supplier: String,
+        invoiceOrPoNumber: String,
+        purchaseDate: Long,
+        notes: String
+    ) {
+        val qty = quantity.coerceAtLeast(1)
+        val unit = unitCost.coerceAtLeast(0.0)
+        dataSource.savePurchase(
+            PartPurchaseEntity(
+                id = id,
+                profileId = profileId,
+                catalogPartId = catalogPartId,
+                oemNumber = oemNumber.trim(),
+                partName = partName.trim(),
+                quantity = qty,
+                unitCost = unit,
+                totalCost = qty * unit,
+                supplier = supplier.trim(),
+                invoiceOrPoNumber = invoiceOrPoNumber.trim(),
+                purchaseDate = purchaseDate,
+                notes = notes.trim()
+            )
+        )
+    }
+
+    suspend fun deletePurchase(id: Long) = dataSource.deletePurchase(id)
+
+    // --- Service Schedules & History CRUD ---
+
+    suspend fun saveProfileSchedule(
+        id: Long = 0L,
+        profileId: Long,
+        serviceName: String,
+        intervalValue: Double,
+        intervalUnit: IntervalUnit,
+        warningThreshold: Double,
+        lastCompletedMeter: Double?,
+        lastCompletedAt: Long?
+    ) {
+        dataSource.saveProfileSchedule(
+            ProfileServiceScheduleEntity(
+                id = id,
+                profileId = profileId,
+                serviceName = serviceName.trim(),
+                intervalValue = intervalValue.coerceAtLeast(1.0),
+                intervalUnit = intervalUnit.name,
+                warningThreshold = warningThreshold.coerceAtLeast(0.0),
+                lastCompletedMeter = lastCompletedMeter,
+                lastCompletedAt = lastCompletedAt,
+                isCustomOverride = true
+            )
+        )
+    }
+
+    suspend fun deleteProfileSchedule(id: Long) = dataSource.deleteProfileSchedule(id)
+
+    suspend fun logServiceEvent(
+        profileId: Long,
+        scheduleId: Long?,
+        serviceName: String,
+        serviceDate: Long,
+        meterReading: Double,
+        technician: String,
+        partsUsedSummary: String,
+        cost: Double,
+        notes: String,
+        updateUnitMeter: Boolean
+    ) {
+        dataSource.runInTransaction {
+            dataSource.saveServiceLog(
+                ServiceLogEntity(
+                    profileId = profileId,
+                    scheduleId = scheduleId,
+                    serviceName = serviceName.trim(),
+                    serviceDate = serviceDate,
+                    meterReading = meterReading.coerceAtLeast(0.0),
+                    technician = technician.trim(),
+                    partsUsedSummary = partsUsedSummary.trim(),
+                    laborAndPartsCost = cost.coerceAtLeast(0.0),
+                    notes = notes.trim()
+                )
+            )
+            if (scheduleId != null) {
+                dataSource.getScheduleById(scheduleId)?.let { sched ->
+                    dataSource.saveProfileSchedule(
+                        sched.copy(
+                            lastCompletedAt = serviceDate,
+                            lastCompletedMeter = meterReading.coerceAtLeast(0.0)
+                        )
+                    )
+                }
+            }
+            if (updateUnitMeter) {
+                dataSource.getProfileById(profileId)?.let { prof ->
+                    if (meterReading > prof.currentMeterReading) {
+                        dataSource.saveProfile(prof.copy(currentMeterReading = meterReading))
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun deleteServiceLog(id: Long) = dataSource.deleteServiceLog(id)
+
+    // --- PDF Import, Generation & Viewer Support ---
+
+    fun resolvePdfFile(relativePath: String): File = pdfAssets.resolveLocalFile(relativePath)
+
+    suspend fun getPdfDocument(pdfId: Long): PdfDocumentInfo? {
+        val entity = dataSource.getPdfDocumentById(pdfId) ?: return null
+        return entity.toDomain(fileExists = pdfAssets.existsLocally(entity.relativePath))
+    }
+
+    suspend fun importPdfToRule(ruleId: Long, uri: Uri, customTitle: String? = null): Result<PdfDocumentInfo> {
+        val imported = pdfAssets.importFromDocumentUri(uri, customTitle)
+        return imported.map { meta ->
+            val existing = dataSource.getPdfByChecksum(meta.sha256Checksum)
+            val docId = if (existing != null && pdfAssets.existsLocally(existing.relativePath)) {
+                pdfAssets.deleteLocalAsset(meta.relativePath)
+                existing.id
+            } else {
+                dataSource.savePdfDocument(
+                    PdfDocumentEntity(
+                        title = meta.title,
+                        relativePath = meta.relativePath,
+                        pageCount = meta.pageCount,
+                        fileSizeBytes = meta.fileSizeBytes,
+                        sha256Checksum = meta.sha256Checksum,
+                        source = PdfSource.IMPORTED.name
+                    )
+                )
+            }
+            val sortOrder = dataSource.getRulePdfs(ruleId).size
+            dataSource.linkRulePdf(ruleId, docId, sortOrder)
+            dataSource.getPdfDocumentById(docId)!!.toDomain(fileExists = true)
+        }
+    }
+
+    suspend fun importPdfToProfile(profileId: Long, uri: Uri, customTitle: String? = null): Result<PdfDocumentInfo> {
+        val imported = pdfAssets.importFromDocumentUri(uri, customTitle)
+        return imported.map { meta ->
+            val existing = dataSource.getPdfByChecksum(meta.sha256Checksum)
+            val docId = if (existing != null && pdfAssets.existsLocally(existing.relativePath)) {
+                pdfAssets.deleteLocalAsset(meta.relativePath)
+                existing.id
+            } else {
+                dataSource.savePdfDocument(
+                    PdfDocumentEntity(
+                        title = meta.title,
+                        relativePath = meta.relativePath,
+                        pageCount = meta.pageCount,
+                        fileSizeBytes = meta.fileSizeBytes,
+                        sha256Checksum = meta.sha256Checksum,
+                        source = PdfSource.IMPORTED.name
+                    )
+                )
+            }
+            val sortOrder = dataSource.getProfilePdfs(profileId).size
+            dataSource.linkProfilePdf(profileId, docId, isCustomOverride = true, sortOrder = sortOrder)
+            dataSource.getPdfDocumentById(docId)!!.toDomain(isCustomOverride = true, fileExists = true)
+        }
+    }
+
+    suspend fun unlinkPdfFromRule(ruleId: Long, pdfId: Long) = dataSource.unlinkRulePdf(ruleId, pdfId)
+    suspend fun unlinkPdfFromProfile(profileId: Long, pdfId: Long) = dataSource.unlinkProfilePdf(profileId, pdfId)
+
+    suspend fun generatePrintableUnitPdf(profile: EquipmentProfileDetail): PdfDocumentInfo {
+        val sheetParts = profile.parts.map {
+            SheetPartRow(it.oemNumber, it.altNumber, it.name, it.partType, it.supplier, it.quantity, it.unitCost, it.notes)
+        }
+        val sheetSchedules = profile.schedules.map {
+            SheetScheduleRow(it.serviceName, "${it.intervalValue.toInt()} ${it.intervalUnit.shortLabel}")
+        }
+        val meta = pdfAssets.saveGeneratedPdf(
+            suggestedBaseName = "unit_${profile.unitNumber}_sheet",
+            title = "Unit #${profile.unitNumber} Parts & History Sheet"
+        ) { file ->
+            PdfSheetGenerator.writeBreakdownPdf(
+                outputFile = file,
+                title = "Unit #${profile.unitNumber} — ${profile.brand} ${profile.model}",
+                subtitle = "${profile.categoryName} · ${profile.currentMeterReading.toInt()} ${profile.meterUnit.shortLabel} · Printable Sheet",
+                categoryName = profile.categoryName,
+                categoryIconKey = profile.categoryIconKey,
+                brand = profile.brand,
+                model = profile.model,
+                engineSpec = profile.engineSpec,
+                oilSpec = profile.oilSpec,
+                fuelSpec = profile.fuelSpec,
+                parts = sheetParts,
+                schedules = sheetSchedules,
+                recentPurchases = profile.purchases,
+                recentServices = profile.serviceLogs
+            )
+        }
+        val docId = dataSource.savePdfDocument(
+            PdfDocumentEntity(
+                title = meta.title,
+                relativePath = meta.relativePath,
+                pageCount = meta.pageCount,
+                fileSizeBytes = meta.fileSizeBytes,
+                sha256Checksum = meta.sha256Checksum,
+                source = PdfSource.GENERATED.name
+            )
+        )
+        dataSource.linkProfilePdf(profile.id, docId, isCustomOverride = true, sortOrder = profile.pdfs.size)
+        return dataSource.getPdfDocumentById(docId)!!.toDomain(isCustomOverride = true, fileExists = true)
+    }
+
+    // --- Admin: Categories, Catalog Parts, Rules, Auto-Generator & Sync ---
+
+    suspend fun saveCategory(
+        id: Long = 0L,
+        name: String,
+        iconKey: String,
+        rangeStart: Int,
+        rangeEnd: Int
+    ) {
+        val existingCount = dataSource.getAllCategories().size
+        dataSource.saveCategory(
+            EquipmentCategoryEntity(
+                id = id,
+                name = name.trim(),
+                iconKey = iconKey,
+                rangeStart = rangeStart.coerceAtLeast(1),
+                rangeEnd = rangeEnd.coerceAtLeast(rangeStart.coerceAtLeast(1)),
+                sortOrder = existingCount
+            )
+        )
+    }
+
+    suspend fun saveCatalogPart(
+        id: Long = 0L,
+        oemNumber: String,
+        altNumber: String,
+        name: String,
+        partType: String,
+        supplier: String,
+        unitCost: Double,
+        notes: String
+    ): Long = dataSource.saveCatalogPart(
+        PartCatalogEntity(
+            id = id,
+            oemNumber = oemNumber.trim(),
+            altNumber = altNumber.trim(),
+            name = name.trim(),
+            partType = partType,
+            supplier = supplier.trim(),
+            unitCost = unitCost.coerceAtLeast(0.0),
+            notes = notes.trim()
+        )
+    )
+
+    suspend fun deleteCatalogPart(id: Long) = dataSource.deleteCatalogPart(id)
+
+    suspend fun saveRuleTemplate(
+        id: Long = 0L,
+        categoryId: Long,
+        brand: String,
+        model: String,
+        engineSpec: String,
+        oilSpec: String,
+        fuelSpec: String,
+        defaultMeterUnit: MeterUnit,
+        notes: String,
+        partsWithQty: List<Pair<Long, Int>>,
+        schedules: List<Triple<String, Double, Pair<IntervalUnit, Double>>>
+    ): Long = dataSource.runInTransaction {
+        val ruleId = dataSource.saveRuleTemplate(
+            RuleTemplateEntity(
+                id = id,
+                categoryId = categoryId,
+                brand = brand.trim(),
+                model = model.trim(),
+                engineSpec = engineSpec.trim(),
+                oilSpec = oilSpec.trim(),
+                fuelSpec = fuelSpec.trim(),
+                defaultMeterUnit = defaultMeterUnit.name,
+                notes = notes.trim()
+            )
+        )
+        dataSource.replaceRuleParts(
+            ruleId,
+            partsWithQty.map { (partId, qty) ->
+                RulePartEntity(ruleId = ruleId, partId = partId, quantity = qty.coerceAtLeast(1))
+            }
+        )
+        dataSource.replaceRuleSchedules(
+            ruleId,
+            schedules.map { (sName, interval, unitWarn) ->
+                RuleServiceScheduleEntity(
+                    ruleId = ruleId,
+                    serviceName = sName.trim(),
+                    intervalValue = interval.coerceAtLeast(1.0),
+                    intervalUnit = unitWarn.first.name,
+                    warningThreshold = unitWarn.second.coerceAtLeast(0.0)
+                )
+            }
+        )
+        ruleId
+    }
+
+    suspend fun deleteRuleTemplate(ruleId: Long) = dataSource.deleteRuleTemplate(ruleId)
+
+    suspend fun suggestNextUnitNumber(category: EquipmentCategory): Int {
+        val existing = dataSource.getAllActiveUnitNumbers()
+            .mapNotNull { it.toIntOrNull() }
+            .toSet()
+        for (candidate in category.rangeStart..category.rangeEnd) {
+            if (candidate !in existing) return candidate
+        }
+        return (existing.maxOrNull() ?: category.rangeEnd) + 1
+    }
+
+    suspend fun generateProfilesFromRule(
+        ruleId: Long,
+        startUnitNumber: Int,
+        count: Int,
+        initialMeterReading: Double,
+        modelYear: Int?
+    ): List<String> = dataSource.runInTransaction {
+        val rule = dataSource.getRuleTemplateById(ruleId) ?: return@runInTransaction emptyList()
+        val existingUnits = dataSource.getAllActiveUnitNumbers().toMutableSet()
+        val catalogMap = dataSource.getAllCatalogParts().associateBy { it.id }
+        val ruleParts = dataSource.getRuleParts(rule.id)
+        val rulePdfs = dataSource.getRulePdfs(rule.id)
+        val ruleSchedules = dataSource.getRuleSchedules(rule.id)
+
+        val created = mutableListOf<String>()
+        var currentNum = startUnitNumber.coerceAtLeast(1)
+        val safeCount = count.coerceIn(1, 20)
+
+        while (created.size < safeCount) {
+            val unitStr = currentNum.toString()
+            currentNum++
+            if (unitStr in existingUnits) continue
+            existingUnits.add(unitStr)
+
+            val profileId = dataSource.saveProfile(
+                EquipmentProfileEntity(
+                    unitNumber = unitStr,
+                    categoryId = rule.categoryId,
+                    ruleId = rule.id,
+                    brand = rule.brand,
+                    model = rule.model,
+                    modelYear = modelYear,
+                    status = EquipmentStatus.ACTIVE.name,
+                    currentMeterReading = initialMeterReading.coerceAtLeast(0.0),
+                    meterUnit = rule.defaultMeterUnit,
+                    engineSpec = rule.engineSpec,
+                    oilSpec = rule.oilSpec,
+                    fuelSpec = rule.fuelSpec,
+                    isAutoGenerated = true
+                )
+            )
+            ruleParts.forEach { rp ->
+                catalogMap[rp.partId]?.let { cp ->
+                    dataSource.saveProfilePart(
+                        ProfilePartEntity(
+                            profileId = profileId,
+                            catalogPartId = cp.id,
+                            oemNumber = cp.oemNumber,
+                            altNumber = cp.altNumber,
+                            name = cp.name,
+                            partType = cp.partType,
+                            supplier = cp.supplier,
+                            unitCost = cp.unitCost,
+                            quantity = rp.quantity,
+                            notes = cp.notes,
+                            isCustomOverride = false
+                        )
+                    )
+                }
+            }
+            rulePdfs.forEach { link ->
+                dataSource.linkProfilePdf(profileId, link.pdfDocumentId, isCustomOverride = false, sortOrder = link.sortOrder)
+            }
+            ruleSchedules.forEach { rs ->
+                dataSource.saveProfileSchedule(
+                    ProfileServiceScheduleEntity(
+                        profileId = profileId,
+                        ruleScheduleId = rs.id,
+                        serviceName = rs.serviceName,
+                        intervalValue = rs.intervalValue,
+                        intervalUnit = rs.intervalUnit,
+                        warningThreshold = rs.warningThreshold,
+                        isCustomOverride = false
+                    )
+                )
+            }
+            created.add(unitStr)
+        }
+        created
+    }
+
+    /**
+     * Non-destructive rule sync: pushes updated specs, inherited parts, newly linked PDFs,
+     * and new default service schedules to all matching units while preserving purchase logs,
+     * service history, and per-unit custom overrides.
+     */
+    suspend fun syncRuleToMatchingProfiles(ruleId: Long): Int = dataSource.runInTransaction {
+        val rule = dataSource.getRuleTemplateById(ruleId) ?: return@runInTransaction 0
+        val profiles = dataSource.getProfilesByRuleId(ruleId)
+        val catalogMap = dataSource.getAllCatalogParts().associateBy { it.id }
+        val ruleParts = dataSource.getRuleParts(ruleId)
+        val rulePdfs = dataSource.getRulePdfs(ruleId)
+        val ruleSchedules = dataSource.getRuleSchedules(ruleId)
+
+        profiles.forEach { profile ->
+            dataSource.saveProfile(
+                profile.copy(
+                    categoryId = rule.categoryId,
+                    brand = rule.brand,
+                    model = rule.model,
+                    engineSpec = rule.engineSpec,
+                    oilSpec = rule.oilSpec,
+                    fuelSpec = rule.fuelSpec,
+                    meterUnit = rule.defaultMeterUnit
+                )
+            )
+            // Refresh inherited parts without touching custom overrides
+            dataSource.deleteInheritedProfileParts(profile.id)
+            ruleParts.forEach { rp ->
+                catalogMap[rp.partId]?.let { cp ->
+                    dataSource.saveProfilePart(
+                        ProfilePartEntity(
+                            profileId = profile.id,
+                            catalogPartId = cp.id,
+                            oemNumber = cp.oemNumber,
+                            altNumber = cp.altNumber,
+                            name = cp.name,
+                            partType = cp.partType,
+                            supplier = cp.supplier,
+                            unitCost = cp.unitCost,
+                            quantity = rp.quantity,
+                            notes = cp.notes,
+                            isCustomOverride = false
+                        )
+                    )
+                }
+            }
+            // Refresh inherited PDFs without touching custom unit PDFs
+            dataSource.deleteInheritedProfilePdfs(profile.id)
+            rulePdfs.forEach { link ->
+                dataSource.linkProfilePdf(profile.id, link.pdfDocumentId, isCustomOverride = false, sortOrder = link.sortOrder)
+            }
+            // Add any missing default service schedules without resetting existing progress
+            val existingSchedNames = dataSource.getSchedulesForProfile(profile.id)
+                .map { it.serviceName.lowercase() }
+                .toSet()
+            ruleSchedules.forEach { rs ->
+                if (rs.serviceName.lowercase() !in existingSchedNames) {
+                    dataSource.saveProfileSchedule(
+                        ProfileServiceScheduleEntity(
+                            profileId = profile.id,
+                            ruleScheduleId = rs.id,
+                            serviceName = rs.serviceName,
+                            intervalValue = rs.intervalValue,
+                            intervalUnit = rs.intervalUnit,
+                            warningThreshold = rs.warningThreshold,
+                            isCustomOverride = false
+                        )
+                    )
+                }
+            }
+        }
+        profiles.size
+    }
+
+    // --- Backup, Reset & Wipe ---
+
+    suspend fun createJsonSnapshotIntent(): Intent = snapshotExporter.createShareSnapshotIntent()
+
+    suspend fun resetToSampleFleet() {
+        dataSource.wipeAllData()
+        pdfAssets.clearAllAssets()
+        adminPreferences.clearRecentUnits()
+        SeedDataFactory.seedInitialFleet(dataSource, pdfAssets)
+        adminPreferences.markSeeded()
+    }
+
+    suspend fun clearAllData() {
+        dataSource.wipeAllData()
+        pdfAssets.clearAllAssets()
+        adminPreferences.clearRecentUnits()
+    }
+
+    // --- Mappers ---
+
+    private fun EquipmentCategoryEntity.toDomain() = EquipmentCategory(
+        id = id, syncId = syncId, name = name, iconKey = iconKey,
+        rangeStart = rangeStart, rangeEnd = rangeEnd, sortOrder = sortOrder
+    )
+
+    private fun PartCatalogEntity.toDomain() = PartCatalogItem(
+        id = id, syncId = syncId, oemNumber = oemNumber, altNumber = altNumber,
+        name = name, partType = partType, supplier = supplier, unitCost = unitCost, notes = notes
+    )
+
+    private fun PdfDocumentEntity.toDomain(
+        isCustomOverride: Boolean = false,
+        fileExists: Boolean = true
+    ) = PdfDocumentInfo(
+        id = id, syncId = syncId, title = title, relativePath = relativePath,
+        pageCount = pageCount, fileSizeBytes = fileSizeBytes, sha256Checksum = sha256Checksum,
+        source = PdfSource.fromStored(source), createdAt = createdAt,
+        isCustomOverride = isCustomOverride, fileExists = fileExists
+    )
+
+    private fun RuleServiceScheduleEntity.toDomain() = RuleScheduleItem(
+        id = id, syncId = syncId, serviceName = serviceName,
+        intervalValue = intervalValue, intervalUnit = IntervalUnit.fromStored(intervalUnit),
+        warningThreshold = warningThreshold
+    )
+
+    private fun ProfilePartEntity.toDomain() = ProfilePartItem(
+        id = id, syncId = syncId, profileId = profileId, catalogPartId = catalogPartId,
+        oemNumber = oemNumber, altNumber = altNumber, name = name, partType = partType,
+        supplier = supplier, unitCost = unitCost, quantity = quantity, notes = notes,
+        isCustomOverride = isCustomOverride
+    )
+
+    private fun PartPurchaseEntity.toDomain() = PartPurchase(
+        id = id, syncId = syncId, profileId = profileId, catalogPartId = catalogPartId,
+        oemNumber = oemNumber, partName = partName, quantity = quantity, unitCost = unitCost,
+        totalCost = totalCost, supplier = supplier, invoiceOrPoNumber = invoiceOrPoNumber,
+        purchaseDate = purchaseDate, notes = notes
+    )
+
+    private fun ServiceLogEntity.toDomain() = ServiceLog(
+        id = id, syncId = syncId, profileId = profileId, scheduleId = scheduleId,
+        serviceName = serviceName, serviceDate = serviceDate, meterReading = meterReading,
+        technician = technician, partsUsedSummary = partsUsedSummary,
+        laborAndPartsCost = laborAndPartsCost, notes = notes
+    )
+
+    private fun ProfileServiceScheduleEntity.toDomain(currentMeter: Double): ProfileServiceSchedule {
+        val unit = IntervalUnit.fromStored(intervalUnit)
+        val now = System.currentTimeMillis()
+        val (nextDue, remaining, progress, status) = if (unit == IntervalUnit.DAYS) {
+            val baseAt = lastCompletedAt ?: now
+            val dueMillis = baseAt + TimeUnit.DAYS.toMillis(intervalValue.toLong())
+            val elapsedDays = TimeUnit.MILLISECONDS.toDays((now - baseAt).coerceAtLeast(0L)).toDouble()
+            val remDays = TimeUnit.MILLISECONDS.toDays(dueMillis - now).toDouble()
+            val prog = (elapsedDays / intervalValue.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
+            val st = when {
+                lastCompletedAt == null -> ServiceScheduleStatus.DUE_SOON
+                remDays <= 0.0 -> ServiceScheduleStatus.OVERDUE
+                remDays <= warningThreshold -> ServiceScheduleStatus.DUE_SOON
+                else -> ServiceScheduleStatus.ON_TRACK
+            }
+            Quad(intervalValue, remDays, prog, st)
+        } else {
+            val baseMeter = lastCompletedMeter ?: 0.0
+            val dueMeter = baseMeter + intervalValue
+            val rem = dueMeter - currentMeter
+            val elapsed = (currentMeter - baseMeter).coerceAtLeast(0.0)
+            val prog = (elapsed / intervalValue.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
+            val st = when {
+                rem <= 0.0 -> ServiceScheduleStatus.OVERDUE
+                rem <= warningThreshold -> ServiceScheduleStatus.DUE_SOON
+                else -> ServiceScheduleStatus.ON_TRACK
+            }
+            Quad(dueMeter, rem, prog, st)
+        }
+        return ProfileServiceSchedule(
+            id = id, syncId = syncId, profileId = profileId, ruleScheduleId = ruleScheduleId,
+            serviceName = serviceName, intervalValue = intervalValue, intervalUnit = unit,
+            warningThreshold = warningThreshold, lastCompletedAt = lastCompletedAt,
+            lastCompletedMeter = lastCompletedMeter, isCustomOverride = isCustomOverride,
+            nextDueValue = nextDue, remainingValue = remaining,
+            progressFraction = progress, status = status
+        )
+    }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+}

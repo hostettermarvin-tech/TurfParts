@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">TurfParts</string>
+    <string name="nav_keypad">Keypad</string>
+    <string name="nav_fleet">Fleet</string>
+    <string name="nav_admin">Admin</string>
+    <string name="action_open_profile">Open Profile</string>
+    <string name="action_open_pdf">Open PDF</string>
+    <string name="action_share">Share</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_lock">Lock</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_add">Add</string>
+    <string name="action_generate">Generate Profiles</string>
+    <string name="action_sync_rule">Sync to Profiles</string>
+    <string name="label_offline_pdf_ready">Offline PDF Ready</string>
+    <string name="label_local_only_mode">Local Only · v1</string>
+    <string name="label_default_pin_hint">Starter PIN: 1234 (change in Settings)</string>
+    <string name="label_cd_app_logo">TurfParts emblem</string>
+    <string name="label_cd_fleet_banner">Commercial landscaping shop bay and blueprint schematic</string>
+    <string name="label_cd_backspace">Delete last digit</string>
+    <string name="label_cd_prev_page">Previous page</string>
+    <string name="label_cd_next_page">Next page</string>
+</resources>

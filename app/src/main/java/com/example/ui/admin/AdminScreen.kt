@@ -1,0 +1,731 @@
+package com.example.ui.admin
+
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.data.ai.AiLookupState
+import com.example.data.ai.AiPartSuggestion
+import com.example.data.model.DataModeStatus
+import com.example.data.model.EquipmentCategory
+import com.example.data.model.IntervalUnit
+import com.example.data.model.MeterUnit
+import com.example.data.model.PartCatalogItem
+import com.example.data.model.PdfDocumentInfo
+import com.example.data.model.RuleTemplate
+import com.example.ui.ai.AiPartsLookupSheet
+import com.example.ui.components.CategoryAvatar
+import com.example.ui.components.formatCurrency
+import com.example.ui.components.formatFileSize
+import com.example.ui.theme.AlertRed
+import com.example.ui.theme.ForestGreen
+import com.example.ui.theme.ForestGreenContainer
+import com.example.ui.theme.MonoStyles
+import com.example.ui.theme.OnForestGreenContainer
+import com.example.ui.theme.SageBorder
+import com.example.ui.theme.SoftSageSurface
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AdminScreen(
+    isUnlocked: Boolean,
+    isDefaultPin: Boolean,
+    pinError: String?,
+    activeSubTab: AdminSubTab,
+    categories: List<EquipmentCategory>,
+    rules: List<RuleTemplate>,
+    catalogParts: List<PartCatalogItem>,
+    suggestedStartNumber: String,
+    dataModeStatus: DataModeStatus,
+    aiState: AiLookupState,
+    onUnlockPin: (String) -> Unit,
+    onClearPinError: () -> Unit,
+    onLockAdmin: () -> Unit,
+    onSelectSubTab: (AdminSubTab) -> Unit,
+    onRefreshSuggestedNumber: (EquipmentCategory) -> Unit,
+    onGenerateProfiles: (Long, Int, Int, Double, Int?) -> Unit,
+    onSaveCatalogPart: (Long, String, String, String, String, String, Double, String) -> Unit,
+    onDeleteCatalogPart: (Long) -> Unit,
+    onSaveRule: (Long, Long, String, String, String, String, String, MeterUnit, String, List<Pair<Long, Int>>, List<Triple<String, Double, Pair<IntervalUnit, Double>>>) -> Unit,
+    onDeleteRule: (Long) -> Unit,
+    onSyncRule: (Long) -> Unit,
+    onAttachPdfToRule: (Long, android.net.Uri) -> Unit,
+    onUnlinkPdfFromRule: (Long, Long) -> Unit,
+    onPreviewPdf: (PdfDocumentInfo) -> Unit,
+    onChangePin: (String, String, (Boolean) -> Unit) -> Unit,
+    onExportSnapshot: ((Intent) -> Unit) -> Unit,
+    onResetSampleFleet: () -> Unit,
+    onClearAllData: () -> Unit,
+    onAiSearch: (String, String, String, String) -> Unit,
+    onAiReset: () -> Unit,
+    onSaveAiSuggestion: (AiPartSuggestion) -> Unit
+) {
+    if (!isUnlocked) {
+        AdminPinGate(
+            isDefaultPin = isDefaultPin,
+            pinError = pinError,
+            onSubmitPin = onUnlockPin,
+            onClearError = onClearPinError
+        )
+        return
+    }
+
+    val context = LocalContext.current
+    var showRuleDialog by remember { mutableStateOf(false) }
+    var editingRule by remember { mutableStateOf<RuleTemplate?>(null) }
+    var showPartDialog by remember { mutableStateOf(false) }
+    var editingPart by remember { mutableStateOf<PartCatalogItem?>(null) }
+    var showAiSheet by remember { mutableStateOf(false) }
+    var showPinDialog by remember { mutableStateOf(false) }
+    var showResetConfirm by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var pendingPdfRuleId by remember { mutableStateOf<Long?>(null) }
+
+    val rulePdfPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        val rId = pendingPdfRuleId
+        if (uri != null && rId != null) {
+            onAttachPdfToRule(rId, uri)
+        }
+        pendingPdfRuleId = null
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Header with Lock button
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("Admin Console", style = MaterialTheme.typography.headlineMedium, color = ForestGreen)
+                    Text(
+                        "Rules, PDFs, auto-generator & local vault",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                OutlinedButton(
+                    onClick = onLockAdmin,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("admin_lock_button")
+                ) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Lock")
+                }
+            }
+        }
+
+        // Sub-Tab Selector
+        item {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                AdminSubTab.entries.forEachIndexed { idx, tab ->
+                    SegmentedButton(
+                        selected = activeSubTab == tab,
+                        onClick = { onSelectSubTab(tab) },
+                        shape = SegmentedButtonDefaults.itemShape(idx, AdminSubTab.entries.size),
+                        colors = SegmentedButtonDefaults.colors(
+                            activeContainerColor = ForestGreenContainer,
+                            activeContentColor = OnForestGreenContainer
+                        ),
+                        modifier = Modifier.testTag("admin_tab_${tab.name.lowercase()}")
+                    ) {
+                        Text(tab.label, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+        }
+
+        // 1. AUTO-GENERATOR TAB
+        if (activeSubTab == AdminSubTab.GENERATE) {
+            item {
+                AutoGenerateCard(
+                    categories = categories,
+                    rules = rules,
+                    suggestedStartNumber = suggestedStartNumber,
+                    onCategoryChanged = onRefreshSuggestedNumber,
+                    onGenerate = onGenerateProfiles
+                )
+            }
+        }
+
+        // 2. RULES TAB (Brand + Model + Category + PDFs + Sync)
+        if (activeSubTab == AdminSubTab.RULES) {
+            item {
+                Button(
+                    onClick = { editingRule = null; showRuleDialog = true },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_new_rule_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("New Brand / Model Rule")
+                }
+            }
+            items(rules, key = { it.id }) { rule ->
+                RuleCard(
+                    rule = rule,
+                    onEdit = { editingRule = rule; showRuleDialog = true },
+                    onAttachPdf = {
+                        pendingPdfRuleId = rule.id
+                        rulePdfPicker.launch(arrayOf("application/pdf"))
+                    },
+                    onPreviewPdf = onPreviewPdf,
+                    onUnlinkPdf = { pdfId -> onUnlinkPdfFromRule(rule.id, pdfId) },
+                    onSync = { onSyncRule(rule.id) },
+                    onDelete = { onDeleteRule(rule.id) }
+                )
+            }
+        }
+
+        // 3. MASTER PARTS CATALOG (+ Gemini AI Search)
+        if (activeSubTab == AdminSubTab.PARTS) {
+            item {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { showAiSheet = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ai_lookup_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("AI Lookup")
+                    }
+                    OutlinedButton(
+                        onClick = { editingPart = null; showPartDialog = true },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add Part")
+                    }
+                }
+            }
+            items(catalogParts, key = { it.id }) { part ->
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, SageBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(part.name, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${part.oemNumber}${if (part.altNumber.isNotBlank()) " · Alt ${part.altNumber}" else ""}",
+                                style = MonoStyles.Metric,
+                                color = ForestGreen
+                            )
+                            Text(
+                                "${part.partType} · ${formatCurrency(part.unitCost)} · ${part.supplier}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = { editingPart = part; showPartDialog = true }) {
+                            Icon(Icons.Rounded.Edit, contentDescription = "Edit part", tint = ForestGreen)
+                        }
+                        IconButton(onClick = { onDeleteCatalogPart(part.id) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete part", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. SETTINGS (PIN, Offline PDF Vault, Local Only v1 / v2 Export, Reset/Clear)
+        if (activeSubTab == AdminSubTab.SETTINGS) {
+            // Storage Mode & v2 Readiness Card
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    color = ForestGreenContainer,
+                    border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.28f))
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.Storage, contentDescription = null, tint = ForestGreen)
+                            Text(dataModeStatus.modeLabel, style = MaterialTheme.typography.titleMedium, color = OnForestGreenContainer)
+                        }
+                        Text(
+                            dataModeStatus.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OnForestGreenContainer
+                        )
+                        Text(
+                            text = "${dataModeStatus.profileCount} Units · ${dataModeStatus.ruleCount} Rules · ${dataModeStatus.catalogPartCount} Parts · ${dataModeStatus.purchaseCount} Purchases · ${dataModeStatus.serviceLogCount} Service Logs",
+                            style = MonoStyles.Metric,
+                            color = ForestGreen
+                        )
+                        Button(
+                            onClick = {
+                                onExportSnapshot { intent ->
+                                    context.startActivity(Intent.createChooser(intent, "Export TurfParts JSON Snapshot"))
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_export_json_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                        ) {
+                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Export JSON Backup (v2 Ready)")
+                        }
+                    }
+                }
+            }
+
+            // Offline PDF Vault Summary
+            item {
+                val vault = dataModeStatus.pdfVault
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, SageBorder)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = ForestGreen)
+                            Text("Offline PDF Vault", style = MaterialTheme.typography.titleSmall)
+                        }
+                        Text(
+                            "${vault.totalDocuments} PDF(s) stored locally · ${formatFileSize(vault.totalBytes)}",
+                            style = MonoStyles.Metric,
+                            color = ForestGreen
+                        )
+                        Text(
+                            "${vault.importedCount} imported manual(s) · ${vault.generatedCount} generated breakdown sheet(s)" +
+                                if (vault.missingFilesCount > 0) " · ${vault.missingFilesCount} missing" else " · All verified",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            // Security & Reset Controls
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, SageBorder)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = { showPinDialog = true },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (isDefaultPin) "Change Starter PIN (1234)" else "Change Admin PIN")
+                        }
+                        OutlinedButton(
+                            onClick = { showResetConfirm = true },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Reset to Sample Fleet & PDFs")
+                        }
+                        OutlinedButton(
+                            onClick = { showClearConfirm = true },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed)
+                        ) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Clear All Local Data")
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+
+    // Dialogs
+    if (showRuleDialog) {
+        RuleTemplateDialog(
+            initial = editingRule,
+            categories = categories,
+            catalogParts = catalogParts,
+            onDismiss = { showRuleDialog = false },
+            onSave = { id, catId, brand, model, eng, oil, fuel, unit, notes, parts, scheds ->
+                onSaveRule(id, catId, brand, model, eng, oil, fuel, unit, notes, parts, scheds)
+                showRuleDialog = false
+            }
+        )
+    }
+
+    if (showPartDialog) {
+        CatalogPartDialog(
+            initial = editingPart,
+            onDismiss = { showPartDialog = false },
+            onSave = { id, oem, alt, name, type, supplier, cost, notes ->
+                onSaveCatalogPart(id, oem, alt, name, type, supplier, cost, notes)
+                showPartDialog = false
+            }
+        )
+    }
+
+    if (showAiSheet) {
+        AiPartsLookupSheet(
+            title = "AI Catalog Part Lookup",
+            equipmentContext = "Search any landscaping machine or OEM number",
+            aiState = aiState,
+            saveButtonLabel = "Save to Master Catalog",
+            onSearch = { q -> onAiSearch("Landscaping Equipment", "", "", q) },
+            onSaveSuggestion = {
+                onSaveAiSuggestion(it)
+                showAiSheet = false
+                onAiReset()
+            },
+            onDismiss = {
+                showAiSheet = false
+                onAiReset()
+            }
+        )
+    }
+
+    if (showPinDialog) {
+        ChangePinDialog(
+            onDismiss = { showPinDialog = false },
+            onChangePin = { cur, next ->
+                onChangePin(cur, next) { ok -> if (ok) showPinDialog = false }
+            }
+        )
+    }
+
+    if (showResetConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirm = false },
+            title = { Text("Reset to Sample Fleet?") },
+            text = { Text("This replaces current local data with the starter landscaping fleet, PDFs, purchase records, and service logs.") },
+            confirmButton = {
+                Button(onClick = { onResetSampleFleet(); showResetConfirm = false }, colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)) {
+                    Text("Reset")
+                }
+            },
+            dismissButton = { TextButton(onClick = { showResetConfirm = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Clear All Local Data?") },
+            text = { Text("This permanently removes all equipment profiles, PDFs, purchases, and service history from this device.") },
+            confirmButton = {
+                Button(onClick = { onClearAllData(); showClearConfirm = false }, colors = ButtonDefaults.buttonColors(containerColor = AlertRed)) {
+                    Text("Clear All")
+                }
+            },
+            dismissButton = { TextButton(onClick = { showClearConfirm = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AutoGenerateCard(
+    categories: List<EquipmentCategory>,
+    rules: List<RuleTemplate>,
+    suggestedStartNumber: String,
+    onCategoryChanged: (EquipmentCategory) -> Unit,
+    onGenerate: (Long, Int, Int, Double, Int?) -> Unit
+) {
+    var selectedCategory by remember(categories) { mutableStateOf(categories.firstOrNull()) }
+    var catExpanded by remember { mutableStateOf(false) }
+    val matchingRules = remember(rules, selectedCategory) {
+        if (selectedCategory == null) rules else rules.filter { it.categoryId == selectedCategory!!.id }
+    }
+    var selectedRule by remember(matchingRules) { mutableStateOf(matchingRules.firstOrNull()) }
+    var ruleExpanded by remember { mutableStateOf(false) }
+
+    var startNumber by remember(suggestedStartNumber) { mutableStateOf(suggestedStartNumber) }
+    var countText by remember { mutableStateOf("1") }
+    var meterText by remember { mutableStateOf("0") }
+    var yearText by remember { mutableStateOf("2026") }
+
+    LaunchedEffect(selectedCategory) {
+        selectedCategory?.let { onCategoryChanged(it) }
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, SageBorder)
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Auto-Generate Numbered Profiles", style = MaterialTheme.typography.titleMedium, color = ForestGreen)
+            Text(
+                "Match by Category, Brand & Model to auto-populate parts, offline PDFs & servicing schedules.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            ExposedDropdownMenuBox(expanded = catExpanded, onExpandedChange = { catExpanded = it }) {
+                OutlinedTextField(
+                    value = selectedCategory?.let { "${it.name} (${it.rangeStart}–${it.rangeEnd})" } ?: "No categories",
+                    onValueChange = {}, readOnly = true, label = { Text("1. Category") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catExpanded) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable), singleLine = true
+                )
+                ExposedDropdownMenu(expanded = catExpanded, onDismissRequest = { catExpanded = false }) {
+                    categories.forEach { cat ->
+                        DropdownMenuItem(text = { Text("${cat.name} (${cat.rangeStart}–${cat.rangeEnd})") }, onClick = {
+                            selectedCategory = cat
+                            catExpanded = false
+                        })
+                    }
+                }
+            }
+
+            ExposedDropdownMenuBox(expanded = ruleExpanded, onExpandedChange = { ruleExpanded = it }) {
+                OutlinedTextField(
+                    value = selectedRule?.let { "${it.brand} ${it.model}" } ?: "No rule for this category",
+                    onValueChange = {}, readOnly = true, label = { Text("2. Brand & Model Rule") },
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = ruleExpanded) },
+                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable), singleLine = true
+                )
+                ExposedDropdownMenu(expanded = ruleExpanded, onDismissRequest = { ruleExpanded = false }) {
+                    matchingRules.forEach { rule ->
+                        DropdownMenuItem(text = { Text("${rule.brand} ${rule.model}") }, onClick = {
+                            selectedRule = rule
+                            ruleExpanded = false
+                        })
+                    }
+                }
+            }
+
+            selectedRule?.let { rule ->
+                Surface(
+                    color = SoftSageSurface,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("Rule will auto-attach:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = ForestGreen)
+                        Text(
+                            "${rule.parts.size} parts  ·  ${rule.pdfs.size} offline PDF(s)  ·  ${rule.schedules.size} service schedule(s)",
+                            style = MonoStyles.Metric,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = startNumber, onValueChange = { startNumber = it.filter { c -> c.isDigit() } },
+                    label = { Text("Start Unit #") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true, modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = countText, onValueChange = { countText = it.filter { c -> c.isDigit() }.take(2) },
+                    label = { Text("Qty (1–20)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true, modifier = Modifier.weight(1f)
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = meterText, onValueChange = { meterText = it },
+                    label = { Text("Starting Meter") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true, modifier = Modifier.weight(1f)
+                )
+                OutlinedTextField(
+                    value = yearText, onValueChange = { yearText = it.filter { c -> c.isDigit() }.take(4) },
+                    label = { Text("Year") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true, modifier = Modifier.weight(1f)
+                )
+            }
+
+            Button(
+                onClick = {
+                    val rule = selectedRule ?: return@Button
+                    val start = startNumber.toIntOrNull() ?: return@Button
+                    val qty = countText.toIntOrNull()?.coerceIn(1, 20) ?: 1
+                    onGenerate(rule.id, start, qty, meterText.toDoubleOrNull() ?: 0.0, yearText.toIntOrNull())
+                },
+                enabled = selectedRule != null && startNumber.isNotBlank(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("admin_generate_button"),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null)
+                Spacer(Modifier.width(6.dp))
+                Text("Generate Profile(s)")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RuleCard(
+    rule: RuleTemplate,
+    onEdit: () -> Unit,
+    onAttachPdf: () -> Unit,
+    onPreviewPdf: (PdfDocumentInfo) -> Unit,
+    onUnlinkPdf: (Long) -> Unit,
+    onSync: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, SageBorder)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                CategoryAvatar(iconKey = rule.categoryIconKey, size = 40.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("${rule.brand} ${rule.model}", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${rule.categoryName} · ${rule.matchingProfileCount} unit(s)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(onClick = onEdit) {
+                    Icon(Icons.Rounded.Edit, contentDescription = "Edit rule", tint = ForestGreen)
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete rule", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+
+            Text(
+                "${rule.parts.size} parts · ${rule.pdfs.size} PDF(s) · ${rule.schedules.size} schedule(s)",
+                style = MonoStyles.Metric,
+                color = ForestGreen
+            )
+
+            rule.pdfs.forEach { pdf ->
+                Surface(
+                    onClick = { onPreviewPdf(pdf) },
+                    shape = RoundedCornerShape(10.dp),
+                    color = SoftSageSurface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("${pdf.title} (${pdf.pageCount}p)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { onUnlinkPdf(pdf.id) }) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove PDF", modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = onAttachPdf,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Rounded.AttachFile, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Attach PDF")
+                }
+                Button(
+                    onClick = onSync,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Sync Units")
+                }
+            }
+        }
+    }
+}

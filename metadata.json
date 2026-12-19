@@ -1,0 +1,6 @@
+{
+  "name": "TurfParts",
+  "description": "Offline equipment unit-number keypad lookup with PDF parts breakdowns, purchase history, service schedules, and brand/model/category auto-generation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
