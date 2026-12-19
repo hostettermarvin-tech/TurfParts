@@ -11,6 +11,7 @@ import com.example.data.model.EquipmentProfileDetail
 import com.example.data.model.EquipmentStatus
 import com.example.data.model.IntervalUnit
 import com.example.data.model.PdfDocumentInfo
+import com.example.data.pdf.DiscoveredWebSource
 import com.example.data.repository.EquipmentRepository
 import com.example.data.repository.ManualFetchOutcome
 import kotlinx.coroutines.CancellationException
@@ -48,6 +49,9 @@ class ProfileDetailViewModel(
 
     private val _pdfFetchStatus = MutableStateFlow<ManualFetchOutcome?>(null)
     val pdfFetchStatus: StateFlow<ManualFetchOutcome?> = _pdfFetchStatus.asStateFlow()
+
+    private val _isCheckingSite = MutableStateFlow(false)
+    val isCheckingSite: StateFlow<Boolean> = _isCheckingSite.asStateFlow()
 
     fun consumeMessage() {
         _message.value = null
@@ -266,6 +270,56 @@ class ProfileDetailViewModel(
                 }
             } finally {
                 _isFetchingPdf.value = false
+            }
+        }
+    }
+
+    fun importPdfFromUrl(rawUrl: String, customTitle: String? = null) {
+        val clean = rawUrl.trim()
+        if (clean.isBlank()) {
+            _message.value = "Paste a direct PDF URL starting with https://"
+            return
+        }
+        if (_isFetchingPdf.value) return
+        viewModelScope.launch {
+            _isFetchingPdf.value = true
+            try {
+                repository.importPdfFromDirectUrl(profileId, clean, customTitle)
+                    .onSuccess { doc ->
+                        _message.value = "Saved offline Factory PDF: ${doc.title} (${doc.pageCount} pg)."
+                    }
+                    .onFailure { err ->
+                        _message.value = err.message ?: "Could not download PDF from that URL."
+                    }
+            } finally {
+                _isFetchingPdf.value = false
+            }
+        }
+    }
+
+    fun retryDownloadSource(source: DiscoveredWebSource) {
+        importPdfFromUrl(
+            rawUrl = source.url,
+            customTitle = source.title.takeIf { it.isNotBlank() && it != "Listed Source" }
+        )
+    }
+
+    fun resolveManufacturerSiteUrl(onReady: (String) -> Unit) {
+        if (_isCheckingSite.value) return
+        viewModelScope.launch {
+            _isCheckingSite.value = true
+            try {
+                val url = repository.resolveAndSaveWorkingManufacturerUrl(profileId)
+                if (url.isNotBlank()) {
+                    if (url.contains("google.com/search", ignoreCase = true)) {
+                        _message.value = "Manufacturer page moved — opened official parts search instead."
+                    }
+                    onReady(url)
+                } else {
+                    _message.value = "No manufacturer website URL available for this machine."
+                }
+            } finally {
+                _isCheckingSite.value = false
             }
         }
     }

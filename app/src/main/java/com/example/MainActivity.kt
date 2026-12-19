@@ -396,6 +396,7 @@ private fun TurfPartsApp(container: AppContainer) {
                             val profile by vm.profileFlow.collectAsStateWithLifecycle()
                             val aiState by vm.aiState.collectAsStateWithLifecycle()
                             val isFetchingPdf by vm.isFetchingPdf.collectAsStateWithLifecycle()
+                            val isCheckingSite by vm.isCheckingSite.collectAsStateWithLifecycle()
                             val pdfFetchStatus by vm.pdfFetchStatus.collectAsStateWithLifecycle()
                             val msg by vm.message.collectAsStateWithLifecycle()
 
@@ -430,8 +431,12 @@ private fun TurfPartsApp(container: AppContainer) {
                                 onUnlinkPdf = vm::unlinkUnitPdf,
                                 onGeneratePrintablePdf = vm::generatePrintableSheet,
                                 isFetchingPdf = isFetchingPdf,
+                                isCheckingSite = isCheckingSite,
                                 pdfFetchStatus = pdfFetchStatus,
                                 onFetchFullBreakdownPdf = vm::fetchFullBreakdownPdf,
+                                onImportPdfUrl = { url -> vm.importPdfFromUrl(url) },
+                                onRetryDownloadSource = vm::retryDownloadSource,
+                                onOpenManufacturerSite = vm::resolveManufacturerSiteUrl,
                                 onPromoteToFleet = vm::promoteToFleet,
                                 onAiSearch = vm::searchPartsWithAi,
                                 onAiReset = vm::resetAiState,

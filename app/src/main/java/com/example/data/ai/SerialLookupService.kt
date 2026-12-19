@@ -2,6 +2,7 @@ package com.example.data.ai
 
 import android.util.Log
 import com.example.data.model.MeterUnit
+import com.example.data.pdf.ManufacturerPortals
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -82,9 +83,13 @@ class SerialLookupService(
             val resolvedCategory = aiEnrich?.categoryName?.takeIf { it.isNotBlank() }
                 ?: inferVehicleCategory(nhtsaData.bodyClass, availableCategoryNames)
 
+            val resolvedBrand = nhtsaData.make.ifBlank { aiEnrich?.brand.orEmpty() }
+            val verifiedPortal = ManufacturerPortals.officialPortalFor(resolvedBrand)
+                .ifBlank { ManufacturerPortals.buildOfficialPartsSearchUrl(resolvedBrand, nhtsaData.model.ifBlank { aiEnrich?.model.orEmpty() }, nhtsaData.modelYear ?: aiEnrich?.modelYear) }
+
             return@runCatching SerialDecodeResult(
                 serialNormalized = cleanSerial,
-                brand = nhtsaData.make.ifBlank { aiEnrich?.brand.orEmpty() },
+                brand = resolvedBrand,
                 model = nhtsaData.model.ifBlank { aiEnrich?.model.orEmpty() },
                 modelYear = nhtsaData.modelYear ?: aiEnrich?.modelYear,
                 categoryName = resolvedCategory,
@@ -92,7 +97,7 @@ class SerialLookupService(
                 oilSpec = aiEnrich?.oilSpec.orEmpty(),
                 fuelSpec = nhtsaData.fuelSpec.ifBlank { aiEnrich?.fuelSpec.orEmpty() },
                 meterUnit = MeterUnit.MILES,
-                officialPortalUrl = aiEnrich?.officialPortalUrl.orEmpty(),
+                officialPortalUrl = verifiedPortal,
                 sourceLabel = if (aiEnrich != null) "NHTSA VIN + AI Specs" else "NHTSA vPIC VIN Registry",
                 confidence = "HIGH",
                 notes = buildString {
@@ -113,17 +118,22 @@ class SerialLookupService(
         )
         val resolvedMeter = if (ai.meterUnit == "MILES") MeterUnit.MILES else MeterUnit.HOURS
 
+        val resolvedBrand = ai.brand.ifBlank { hintBrand.trim() }
+        val resolvedModel = ai.model.ifBlank { hintModel.trim() }
+        val verifiedPortal = ManufacturerPortals.officialPortalFor(resolvedBrand)
+            .ifBlank { ManufacturerPortals.buildOfficialPartsSearchUrl(resolvedBrand, resolvedModel, ai.modelYear) }
+
         SerialDecodeResult(
             serialNormalized = cleanSerial,
-            brand = ai.brand.ifBlank { hintBrand.trim() },
-            model = ai.model.ifBlank { hintModel.trim() },
+            brand = resolvedBrand,
+            model = resolvedModel,
             modelYear = ai.modelYear,
             categoryName = ai.categoryName,
             engineSpec = ai.engineSpec,
             oilSpec = ai.oilSpec,
             fuelSpec = ai.fuelSpec,
             meterUnit = resolvedMeter,
-            officialPortalUrl = ai.officialPortalUrl,
+            officialPortalUrl = verifiedPortal,
             sourceLabel = "AI Serial Lookup",
             confidence = ai.confidence,
             notes = buildString {

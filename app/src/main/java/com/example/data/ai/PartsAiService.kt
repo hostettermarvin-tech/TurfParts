@@ -1,6 +1,8 @@
 package com.example.data.ai
 
 import android.util.Log
+import com.example.data.pdf.DiscoveredWebSource
+import com.example.data.pdf.ManufacturerPortals
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -21,12 +23,12 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import org.json.JSONException
 import org.json.JSONObject
-import java.net.URLEncoder
 
 private const val TAG = "PartsAiService"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val SEARCH_GROUNDING_TIMEOUT_MS = 18_000L
+private const val SEARCH_GROUNDING_TIMEOUT_MS = 25_000L
+private const val SEARCH_GROUNDING_FALLBACK_TIMEOUT_MS = 20_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -93,9 +95,11 @@ data class ManufacturerManualResult(
 )
 
 data class GroundedPdfLinks(
-    val pdfUrls: List<String> = emptyList(),
+    val candidates: List<DiscoveredWebSource> = emptyList(),
     val portalUrl: String = "",
-    val searchFallbackUrl: String = ""
+    val searchFallbackUrl: String = "",
+    val searchQueries: List<String> = emptyList(),
+    val groundingError: String? = null
 )
 
 data class SerialDecodeAiResult(
@@ -353,9 +357,22 @@ class PartsAiService {
 
     private val pdfSearchGroundedModel by lazy {
         Firebase.ai.generativeModel(
+            modelName = "gemini-4-hydrogen",
+            generationConfig = generationConfig {
+                maxOutputTokens = 2048
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            },
+            tools = listOf(Tool.googleSearch())
+        )
+    }
+
+    private val pdfSearchFallbackModel by lazy {
+        Firebase.ai.generativeModel(
             modelName = "gemini-3.5-flash-lite",
             generationConfig = generationConfig {
-                maxOutputTokens = 1024
+                maxOutputTokens = 1536
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = ThinkingLevel.MINIMAL
                 }
@@ -409,9 +426,9 @@ class PartsAiService {
     }
 
     /**
-     * Uses Google Search grounding (when enabled on the Firebase project) to locate real
-     * public manufacturer parts breakdown PDF links and official parts lookup portals.
-     * Never throws; returns empty lists plus a clean browser search URL on failure.
+     * Uses Google Search grounding (gemini-4-hydrogen with gemini-3.5-flash-lite fallback)
+     * to discover real public manufacturer parts breakdown PDFs (filetype:pdf) and official
+     * manufacturer manuals pages. Never throws; surfaces any grounding error transparently.
      */
     suspend fun findManufacturerPdfLinksViaSearch(
         categoryName: String,
@@ -419,72 +436,123 @@ class PartsAiService {
         modelName: String,
         modelYear: Int? = null
     ): GroundedPdfLinks {
-        val searchQuery = buildString {
-            if (modelYear != null) append("$modelYear ")
-            append(brand.trim()).append(' ').append(modelName.trim())
-            append(" parts breakdown manual pdf")
-        }.trim()
-        val encoded = runCatching { URLEncoder.encode(searchQuery, "UTF-8") }.getOrDefault("")
-        val searchFallbackUrl = if (encoded.isNotBlank()) {
-            "https://www.google.com/search?q=$encoded"
-        } else ""
+        val cleanModel = ManufacturerPortals.cleanModelForSearch(modelName)
+        val searchFallbackUrl = ManufacturerPortals.buildDirectPdfSearchUrl(brand, modelName, modelYear)
+        val knownPortal = ManufacturerPortals.officialPortalFor(brand)
+        val yearPrefix = if (modelYear != null) "$modelYear " else ""
+        val prompt = """
+            Use Google Search to locate the real, official full parts breakdown / Illustrated Parts List (IPL)
+            or parts manual PDF for this equipment:
+            $yearPrefix${brand.trim()} $cleanModel ($categoryName)
+            ${if (cleanModel != modelName.trim()) "Full profile label: $modelName" else ""}
 
-        return try {
-            val response = withTimeout(SEARCH_GROUNDING_TIMEOUT_MS) {
-                pdfSearchGroundedModel.generateContent(
-                    """
-                    Find the official manufacturer parts diagram / illustrated parts list (IPL) PDF download links
-                    and official manufacturer parts lookup page for:
-                    ${if (modelYear != null) "$modelYear " else ""}$brand $modelName ($categoryName).
-                    List direct https:// PDF links if found, and the official manufacturer parts portal URL.
-                    """.trimIndent()
+            Specifically search with queries like:
+            - "${brand.trim()} $cleanModel parts manual filetype:pdf"
+            - "${brand.trim()} $cleanModel illustrated parts list pdf"
+            - "${brand.trim()} $cleanModel parts diagram manual"
+
+            Return:
+            1. Any direct https:// .pdf URLs for the full parts manual / IPL (do NOT invent or guess URLs).
+            2. The official manufacturer manuals / parts lookup webpage URL where the diagram or PDF lives.
+            3. Keep the summary concise and only cite real URLs returned by search.
+        """.trimIndent()
+
+        var lastError: String? = null
+        val attempts = listOf(
+            Triple(pdfSearchGroundedModel, "gemini-4-hydrogen", SEARCH_GROUNDING_TIMEOUT_MS),
+            Triple(pdfSearchFallbackModel, "gemini-3.5-flash-lite", SEARCH_GROUNDING_FALLBACK_TIMEOUT_MS)
+        )
+
+        for ((model, modelLabel, timeoutMs) in attempts) {
+            try {
+                val response = withTimeout(timeoutMs) {
+                    model.generateContent(prompt)
+                }
+
+                val candidatesByUrl = linkedMapOf<String, DiscoveredWebSource>()
+                val metadata = response.candidates.firstOrNull()?.groundingMetadata
+                val queries = metadata?.webSearchQueries.orEmpty()
+                val groundingChunks = metadata?.groundingChunks.orEmpty()
+
+                groundingChunks.forEach { chunk ->
+                    val uri = chunk.web?.uri?.let(::sanitizeHttpsUrl).orEmpty()
+                    if (uri.isNotBlank()) {
+                        val isPdf = uri.substringBefore('?').endsWith(".pdf", ignoreCase = true) ||
+                            uri.contains(".pdf", ignoreCase = true)
+                        val title = chunk.web?.title?.trim().orEmpty().ifBlank {
+                            if (isPdf) "Parts Manual PDF" else "Manufacturer Page"
+                        }
+                        candidatesByUrl.putIfAbsent(
+                            uri.lowercase(),
+                            DiscoveredWebSource(
+                                title = title,
+                                url = uri,
+                                isDirectPdf = isPdf
+                            )
+                        )
+                    }
+                }
+
+                val text = response.text.orEmpty()
+                URL_REGEX.findAll(text).forEach { match ->
+                    val cleaned = sanitizeHttpsUrl(match.value.trimEnd('.', ',', ')', ']', '"', '\''))
+                    if (cleaned.isNotBlank() && !candidatesByUrl.containsKey(cleaned.lowercase())) {
+                        val isPdf = cleaned.substringBefore('?').endsWith(".pdf", ignoreCase = true) ||
+                            cleaned.contains(".pdf", ignoreCase = true)
+                        candidatesByUrl[cleaned.lowercase()] = DiscoveredWebSource(
+                            title = if (isPdf) "Direct PDF Link" else "Listed Source",
+                            url = cleaned,
+                            isDirectPdf = isPdf
+                        )
+                    }
+                }
+
+                val candidates = candidatesByUrl.values.toList()
+                val portalUrl = candidates.firstOrNull { src ->
+                    !src.isDirectPdf &&
+                        !src.url.contains("vertexaisearch.cloud.google.com/grounding-api-redirect", ignoreCase = true)
+                }?.url ?: knownPortal
+
+                Log.d(
+                    TAG,
+                    "Grounded search ($modelLabel) returned ${candidates.size} source(s), queries=$queries, portal=$portalUrl"
                 )
-            }
-
-            val foundUrls = mutableListOf<String>()
-            val groundingChunks = response.candidates.firstOrNull()?.groundingMetadata?.groundingChunks.orEmpty()
-            groundingChunks.forEach { chunk ->
-                val uri = chunk.web?.uri?.let(::sanitizeHttpsUrl).orEmpty()
-                if (uri.isNotBlank() && uri !in foundUrls) {
-                    foundUrls.add(uri)
+                if (candidates.isNotEmpty()) {
+                    return GroundedPdfLinks(
+                        candidates = candidates.take(10),
+                        portalUrl = portalUrl,
+                        searchFallbackUrl = searchFallbackUrl,
+                        searchQueries = queries
+                    )
+                } else {
+                    lastError = "Web search ($modelLabel) returned no public PDF or manual links."
                 }
-            }
-
-            val text = response.text.orEmpty()
-            URL_REGEX.findAll(text).forEach { match ->
-                val cleaned = sanitizeHttpsUrl(match.value.trimEnd('.', ',', ')', ']', '"', '\''))
-                if (cleaned.isNotBlank() && cleaned !in foundUrls) {
-                    foundUrls.add(cleaned)
+            } catch (e: CancellationException) {
+                if (e is TimeoutCancellationException) {
+                    lastError = "Web search ($modelLabel) timed out after ${timeoutMs / 1000}s."
+                    Log.w(TAG, lastError, e)
+                } else {
+                    throw e
                 }
+            } catch (e: Exception) {
+                val rawMsg = e.localizedMessage.orEmpty()
+                val lower = rawMsg.lowercase()
+                lastError = when {
+                    "quota" in lower || "exceeded" in lower || "429" in lower || "billing" in lower ->
+                        "Auto web search quota reached — tap Open Full Parts Breakdown above for instant diagrams."
+                    else ->
+                        "Auto web search unavailable — tap Open Full Parts Breakdown above for instant diagrams."
+                }
+                Log.w(TAG, "Grounded search ($modelLabel) failed: $rawMsg", e)
             }
-
-            val pdfUrls = foundUrls.filter {
-                it.substringBefore('?').endsWith(".pdf", ignoreCase = true) ||
-                    it.contains(".pdf", ignoreCase = true) ||
-                    it.contains("vertexaisearch.cloud.google.com/grounding-api-redirect", ignoreCase = true)
-            }
-            val portalUrl = foundUrls.firstOrNull { url ->
-                !url.contains("vertexaisearch.cloud.google.com/grounding-api-redirect", ignoreCase = true) &&
-                    !url.substringBefore('?').endsWith(".pdf", ignoreCase = true)
-            } ?: foundUrls.firstOrNull().orEmpty()
-
-            Log.d(TAG, "Grounded search found ${pdfUrls.size} candidate PDF/redirect URL(s), portal=$portalUrl")
-            GroundedPdfLinks(
-                pdfUrls = pdfUrls.take(6),
-                portalUrl = portalUrl,
-                searchFallbackUrl = searchFallbackUrl
-            )
-        } catch (e: CancellationException) {
-            if (e is TimeoutCancellationException) {
-                Log.w(TAG, "Grounded PDF search timed out after ${SEARCH_GROUNDING_TIMEOUT_MS}ms", e)
-                GroundedPdfLinks(searchFallbackUrl = searchFallbackUrl)
-            } else {
-                throw e
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Grounded PDF search unavailable; continuing without search tool", e)
-            GroundedPdfLinks(searchFallbackUrl = searchFallbackUrl)
         }
+
+        return GroundedPdfLinks(
+            candidates = emptyList(),
+            portalUrl = knownPortal,
+            searchFallbackUrl = searchFallbackUrl,
+            groundingError = lastError ?: "Google Search grounding returned no links."
+        )
     }
 
     suspend fun findManufacturerManualsAndBreakdown(
@@ -494,10 +562,12 @@ class PartsAiService {
         modelYear: Int? = null,
         serialNumber: String = ""
     ): ManufacturerManualResult {
+        val cleanModel = ManufacturerPortals.cleanModelForSearch(modelName)
         val equipmentContext = buildString {
             if (modelYear != null) append("$modelYear ")
             if (brand.isNotBlank()) append("$brand ")
-            if (modelName.isNotBlank()) append(modelName)
+            if (cleanModel.isNotBlank()) append(cleanModel)
+            if (cleanModel != modelName.trim() && modelName.isNotBlank()) append(" [Full label: $modelName]")
             if (categoryName.isNotBlank()) append(" ($categoryName)")
             if (serialNumber.isNotBlank()) append(" [Serial/VIN: $serialNumber]")
         }.trim().ifBlank { "Commercial Landscaping Equipment" }
@@ -808,15 +878,8 @@ class PartsAiService {
     companion object {
         private val URL_REGEX = Regex("""https?://[^\s<>"')\]]+""")
 
-        fun buildWebPdfSearchUrl(brand: String, model: String, modelYear: Int? = null): String {
-            val q = buildString {
-                if (modelYear != null) append("$modelYear ")
-                append(brand.trim()).append(' ').append(model.trim())
-                append(" parts breakdown manual pdf")
-            }.trim()
-            val encoded = runCatching { URLEncoder.encode(q, "UTF-8") }.getOrDefault("")
-            return if (encoded.isNotBlank()) "https://www.google.com/search?q=$encoded" else ""
-        }
+        fun buildWebPdfSearchUrl(brand: String, model: String, modelYear: Int? = null): String =
+            ManufacturerPortals.buildDirectPdfSearchUrl(brand, model, modelYear)
     }
 }
 

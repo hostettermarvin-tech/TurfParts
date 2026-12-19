@@ -39,7 +39,9 @@ import com.example.data.ai.PartsAiService
 import com.example.data.ai.SerialDecodeResult
 import com.example.data.ai.SerialLookupService
 import com.example.data.model.TempPurpose
+import com.example.data.pdf.DiscoveredWebSource
 import com.example.data.pdf.ManufacturerPdfFetcher
+import com.example.data.pdf.ManufacturerPortals
 import com.example.data.pdf.PdfDownloadResult
 import com.example.data.pdf.PdfSheetGenerator
 import com.example.data.pdf.PdfStorageManager
@@ -57,7 +59,9 @@ sealed interface ManualFetchOutcome {
     data class DownloadedOfficialPdf(
         val pdf: PdfDocumentInfo,
         val sourceUrl: String,
-        val portalUrl: String
+        val portalUrl: String,
+        val discoveredSources: List<DiscoveredWebSource> = emptyList(),
+        val groundingNote: String? = null
     ) : ManualFetchOutcome
 
     data class GeneratedFullOfflinePdf(
@@ -65,12 +69,16 @@ sealed interface ManualFetchOutcome {
         val fallbackReason: String,
         val portalUrl: String,
         val sectionCount: Int,
-        val partCount: Int
+        val partCount: Int,
+        val discoveredSources: List<DiscoveredWebSource> = emptyList(),
+        val groundingNote: String? = null
     ) : ManualFetchOutcome
 
     data class Failed(
         val message: String,
-        val searchUrl: String = ""
+        val searchUrl: String = "",
+        val discoveredSources: List<DiscoveredWebSource> = emptyList(),
+        val groundingNote: String? = null
     ) : ManualFetchOutcome
 }
 
@@ -595,12 +603,14 @@ class EquipmentRepository(
     // --- Manufacturer Full Parts Breakdown Auto-Fetch ---
 
     /**
-     * 1. Runs fast Google Search grounding (when available) to discover real direct manufacturer PDFs
-     *    and official parts portal links.
-     * 2. Immediately downloads & validates the real PDF (%PDF- header + PdfRenderer) if found.
-     * 3. Otherwise runs the compact structured AI breakdown and compiles a multi-page offline IPL PDF.
-     * 4. If AI is unreachable/times out, builds a local fallback sheet from saved unit data (when any)
-     *    or returns Failed with a working one-tap Web PDF Search link.
+     * 1. Runs Google Search grounding (gemini-4-hydrogen + fallback) to locate real
+     *    manufacturer parts breakdown PDFs (filetype:pdf) and official manuals pages.
+     * 2. Downloads direct PDFs or performs a safe 1-hop HTML scan on manuals pages to
+     *    extract and download linked factory PDFs (%PDF- magic + PdfRenderer validated).
+     * 3. Otherwise compiles a clearly labeled offline AI Parts Breakdown PDF AND returns
+     *    all real discovered online links so the user can open or retry downloading them.
+     * 4. If AI is unreachable, builds a local fallback sheet from saved unit data (when any)
+     *    or returns Failed with discovered links and a direct Web PDF Search URL.
      */
     suspend fun fetchAndAttachFullBreakdownPdf(profileId: Long): ManualFetchOutcome {
         val profile = dataSource.getProfileById(profileId)
@@ -608,43 +618,81 @@ class EquipmentRepository(
         val category = dataSource.getAllCategories().firstOrNull { it.id == profile.categoryId }
         val categoryName = category?.name ?: "Equipment"
         val categoryIconKey = category?.iconKey ?: "mower"
-        val safeBase = "${profile.brand}_${profile.model}_full_ipl"
-        val pdfTitle = "${profile.brand} ${profile.model} — Full Parts Breakdown".trim()
-        val fallbackSearchUrl = PartsAiService.buildWebPdfSearchUrl(profile.brand, profile.model, profile.modelYear)
+        val cleanModel = ManufacturerPortals.cleanModelForSearch(profile.model)
+        val safeBase = "${profile.brand}_${cleanModel}_full_ipl"
+        val factoryPdfTitle = "${profile.brand} $cleanModel — Factory Parts PDF".trim()
+        val aiPdfTitle = "${profile.brand} $cleanModel — AI Parts Breakdown".trim()
+        val knownPortal = ManufacturerPortals.officialPortalFor(profile.brand)
+        val fallbackSearchUrl = ManufacturerPortals.buildDirectPdfSearchUrl(profile.brand, profile.model, profile.modelYear)
 
-        // Step 1: Fast grounded web search for real manufacturer PDFs and portal page
+        // Step 1: Grounded web search for real manufacturer PDFs and manual pages
         val grounded = partsAiService.findManufacturerPdfLinksViaSearch(
             categoryName = categoryName,
             brand = profile.brand,
             modelName = profile.model,
             modelYear = profile.modelYear
         )
-        val bestInitialPortal = grounded.portalUrl.ifBlank { profile.sourceManualUrl }.ifBlank { grounded.searchFallbackUrl.ifBlank { fallbackSearchUrl } }
+
+        val initialCandidates = buildList {
+            addAll(grounded.candidates)
+            val saved = profile.sourceManualUrl.trim()
+            if (saved.isNotBlank() && !saved.contains("google.com/search", ignoreCase = true)) {
+                add(
+                    DiscoveredWebSource(
+                        title = "Saved Manufacturer Portal",
+                        url = saved,
+                        isDirectPdf = saved.substringBefore('?').endsWith(".pdf", ignoreCase = true)
+                    )
+                )
+            }
+            if (knownPortal.isNotBlank()) {
+                add(
+                    DiscoveredWebSource(
+                        title = "${profile.brand} Official Manuals",
+                        url = knownPortal,
+                        isDirectPdf = false
+                    )
+                )
+            }
+        }.distinctBy { it.url.lowercase() }
+
+        val bestInitialPortal = grounded.portalUrl
+            .ifBlank { profile.sourceManualUrl.takeUnless { it.contains("google.com/search", ignoreCase = true) }.orEmpty() }
+            .ifBlank { knownPortal }
+            .ifBlank { grounded.searchFallbackUrl.ifBlank { fallbackSearchUrl } }
         if (bestInitialPortal.isNotBlank() && bestInitialPortal != profile.sourceManualUrl) {
             dataSource.saveProfile(profile.copy(sourceManualUrl = bestInitialPortal))
         }
 
-        // Step 2: Try downloading any grounded direct PDF immediately (fastest path to real factory manual!)
+        // Step 2: Try downloading direct PDFs or 1-hop HTML manuals pages immediately
+        val collectedSources = mutableListOf<DiscoveredWebSource>()
         var downloadFailureReason = "Manufacturer website does not offer a direct public PDF download."
-        if (grounded.pdfUrls.isNotEmpty()) {
-            val directAttempt = manufacturerPdfFetcher.tryDownloadFirstValidPdf(
-                candidateUrls = grounded.pdfUrls,
+        if (initialCandidates.isNotEmpty()) {
+            val report = manufacturerPdfFetcher.tryDownloadWithHtmlDiscovery(
+                candidates = initialCandidates,
+                brand = profile.brand,
+                model = profile.model,
                 suggestedBaseName = safeBase,
-                title = pdfTitle
+                title = factoryPdfTitle
             )
-            if (directAttempt is PdfDownloadResult.Downloaded) {
-                val docInfo = attachDownloadedPdf(profileId, directAttempt.metadata)
+            if (report.downloaded != null) {
+                val docInfo = attachDownloadedPdf(profileId, report.downloaded.metadata)
                 return ManualFetchOutcome.DownloadedOfficialPdf(
                     pdf = docInfo,
-                    sourceUrl = directAttempt.sourceUrl,
-                    portalUrl = bestInitialPortal
+                    sourceUrl = report.downloaded.sourceUrl,
+                    portalUrl = bestInitialPortal,
+                    discoveredSources = report.checkedSources,
+                    groundingNote = grounded.groundingError
                 )
-            } else if (directAttempt is PdfDownloadResult.Unavailable) {
-                downloadFailureReason = directAttempt.reason
             }
+            downloadFailureReason = report.failureSummary
+            collectedSources.addAll(report.discoveredPdfLinks)
+            collectedSources.addAll(report.checkedSources)
+        } else if (grounded.groundingError != null) {
+            downloadFailureReason = "No downloadable PDF link was found online."
         }
 
-        // Step 3: Compile concise structured multi-section IPL breakdown (+ any extra AI-suggested URLs)
+        // Step 3: Compile structured multi-section AI breakdown (+ check any extra suggested URLs)
         val manualResult = try {
             partsAiService.findManufacturerManualsAndBreakdown(
                 categoryName = categoryName,
@@ -657,7 +705,7 @@ class EquipmentRepository(
             throw e
         } catch (e: Exception) {
             val errMsg = e.localizedMessage ?: "Could not reach parts lookup service."
-            // Still compile a local fallback PDF if this machine already has saved parts/specs/schedules
+            val finalSources = rankAndDedupeSources(collectedSources, bestInitialPortal, profile.brand)
             val existingParts = dataSource.getProfileParts(profileId)
             val existingSchedules = dataSource.getSchedulesForProfile(profileId)
             if (existingParts.isNotEmpty() || existingSchedules.isNotEmpty()) {
@@ -683,7 +731,7 @@ class EquipmentRepository(
                 }
                 val meta = pdfAssets.saveGeneratedPdf(
                     suggestedBaseName = "${safeBase}_local",
-                    title = "$pdfTitle (Local Fallback)"
+                    title = "$aiPdfTitle (Local Fallback)"
                 ) { file ->
                     PdfSheetGenerator.writeFullAssemblyBreakdownPdf(
                         outputFile = file,
@@ -697,7 +745,7 @@ class EquipmentRepository(
                         oilSpec = profile.oilSpec,
                         fuelSpec = profile.fuelSpec,
                         officialPortalUrl = bestInitialPortal,
-                        confidenceNote = "Online fetch failed: $errMsg. Use 'Web PDF Search' to download the factory PDF manually and attach it.",
+                        confidenceNote = "Online fetch failed: $errMsg. Open a found link below or paste a direct PDF URL to save the factory manual.",
                         sections = fallbackSections,
                         schedules = schedRows
                     )
@@ -719,20 +767,36 @@ class EquipmentRepository(
                     fallbackReason = "Online breakdown unavailable ($errMsg) — built from saved unit parts.",
                     portalUrl = bestInitialPortal,
                     sectionCount = fallbackSections.size,
-                    partCount = existingParts.size
+                    partCount = existingParts.size,
+                    discoveredSources = finalSources,
+                    groundingNote = grounded.groundingError
                 )
             }
             return ManualFetchOutcome.Failed(
                 message = errMsg,
-                searchUrl = bestInitialPortal
+                searchUrl = bestInitialPortal,
+                discoveredSources = finalSources,
+                groundingNote = grounded.groundingError
             )
         }
 
-        // Persist portal URL and fill blank specs
-        val resolvedPortal = manualResult.officialPortalUrl
-            .ifBlank { grounded.portalUrl }
+        // Persist verified live official portal URL (never save a 404 AI-invented path) and fill blank specs
+        val candidatePortal = grounded.portalUrl
+            .takeUnless { it.contains("google.com/search", ignoreCase = true) || it.contains("vertexaisearch.cloud.google.com", ignoreCase = true) }
+            .orEmpty()
+            .ifBlank { knownPortal }
+            .ifBlank {
+                manualResult.officialPortalUrl
+                    .takeUnless { it.contains("google.com/search", ignoreCase = true) }
+                    .orEmpty()
+            }
             .ifBlank { profile.sourceManualUrl }
-            .ifBlank { fallbackSearchUrl }
+        val resolvedPortal = manufacturerPdfFetcher.resolveWorkingPortalUrl(
+            preferredUrl = candidatePortal,
+            brand = profile.brand,
+            model = profile.model,
+            modelYear = profile.modelYear
+        ).ifBlank { fallbackSearchUrl }
         val updatedProfile = profile.copy(
             sourceManualUrl = resolvedPortal,
             engineSpec = profile.engineSpec.ifBlank { manualResult.engineSpec },
@@ -742,26 +806,42 @@ class EquipmentRepository(
         dataSource.saveProfile(updatedProfile)
 
         // Step 4: Try any additional candidate PDF URLs returned by the structured lookup
-        val extraUrls = manualResult.candidatePdfUrls.filter { it !in grounded.pdfUrls }
-        if (extraUrls.isNotEmpty()) {
-            val secondAttempt = manufacturerPdfFetcher.tryDownloadFirstValidPdf(
-                candidateUrls = extraUrls,
+        val triedLower = initialCandidates.map { it.url.lowercase() }.toSet()
+        val extraCandidates = manualResult.candidatePdfUrls
+            .filter { it.lowercase() !in triedLower }
+            .map {
+                DiscoveredWebSource(
+                    title = "Suggested Manual PDF",
+                    url = it,
+                    isDirectPdf = it.substringBefore('?').endsWith(".pdf", ignoreCase = true)
+                )
+            }
+        if (extraCandidates.isNotEmpty()) {
+            val secondReport = manufacturerPdfFetcher.tryDownloadWithHtmlDiscovery(
+                candidates = extraCandidates,
+                brand = profile.brand,
+                model = profile.model,
                 suggestedBaseName = safeBase,
-                title = pdfTitle
+                title = factoryPdfTitle
             )
-            if (secondAttempt is PdfDownloadResult.Downloaded) {
-                val docInfo = attachDownloadedPdf(profileId, secondAttempt.metadata)
+            if (secondReport.downloaded != null) {
+                val docInfo = attachDownloadedPdf(profileId, secondReport.downloaded.metadata)
                 return ManualFetchOutcome.DownloadedOfficialPdf(
                     pdf = docInfo,
-                    sourceUrl = secondAttempt.sourceUrl,
-                    portalUrl = resolvedPortal
+                    sourceUrl = secondReport.downloaded.sourceUrl,
+                    portalUrl = resolvedPortal,
+                    discoveredSources = secondReport.checkedSources,
+                    groundingNote = grounded.groundingError
                 )
-            } else if (secondAttempt is PdfDownloadResult.Unavailable) {
-                downloadFailureReason = secondAttempt.reason
             }
+            downloadFailureReason = secondReport.failureSummary
+            collectedSources.addAll(secondReport.discoveredPdfLinks)
+            collectedSources.addAll(secondReport.checkedSources)
         }
 
-        // Step 5: Compile comprehensive multi-page offline Illustrated Parts Breakdown PDF
+        val finalSources = rankAndDedupeSources(collectedSources, resolvedPortal, profile.brand)
+
+        // Step 5: Compile clearly labeled offline AI Parts Breakdown PDF
         val existingSchedules = dataSource.getSchedulesForProfile(profileId).map {
             SheetScheduleRow(
                 serviceName = it.serviceName,
@@ -770,12 +850,12 @@ class EquipmentRepository(
         }
         val meta = pdfAssets.saveGeneratedPdf(
             suggestedBaseName = safeBase,
-            title = "$pdfTitle (Offline IPL)"
+            title = aiPdfTitle
         ) { file ->
             PdfSheetGenerator.writeFullAssemblyBreakdownPdf(
                 outputFile = file,
                 title = "${profile.brand} ${profile.model}",
-                subtitle = "Full Multi-Section Parts Breakdown · Unit #${profile.unitNumber}",
+                subtitle = "AI-Compiled Parts Breakdown (Not Factory PDF) · Unit #${profile.unitNumber}",
                 categoryName = categoryName,
                 categoryIconKey = categoryIconKey,
                 brand = profile.brand,
@@ -807,8 +887,78 @@ class EquipmentRepository(
             fallbackReason = downloadFailureReason,
             portalUrl = resolvedPortal,
             sectionCount = manualResult.sections.size,
-            partCount = manualResult.sections.sumOf { it.parts.size }
+            partCount = manualResult.sections.sumOf { it.parts.size },
+            discoveredSources = finalSources,
+            groundingNote = grounded.groundingError
         )
+    }
+
+    suspend fun resolveAndSaveWorkingManufacturerUrl(profileId: Long): String {
+        val profile = dataSource.getProfileById(profileId) ?: return ""
+        val workingUrl = manufacturerPdfFetcher.resolveWorkingPortalUrl(
+            preferredUrl = profile.sourceManualUrl,
+            brand = profile.brand,
+            model = profile.model,
+            modelYear = profile.modelYear
+        )
+        if (workingUrl.isNotBlank() && workingUrl != profile.sourceManualUrl) {
+            dataSource.saveProfile(profile.copy(sourceManualUrl = workingUrl))
+        }
+        return workingUrl
+    }
+
+    suspend fun importPdfFromDirectUrl(
+        profileId: Long,
+        rawUrl: String,
+        customTitle: String? = null
+    ): Result<PdfDocumentInfo> {
+        val profile = dataSource.getProfileById(profileId)
+            ?: return Result.failure(IllegalArgumentException("Profile not found."))
+        val cleanModel = ManufacturerPortals.cleanModelForSearch(profile.model)
+        val title = customTitle?.takeIf { it.isNotBlank() }
+            ?: "${profile.brand} $cleanModel — Factory Parts PDF".trim()
+        val safeBase = "${profile.brand}_${cleanModel}_url_pdf"
+        return when (val res = manufacturerPdfFetcher.downloadFromDirectUrl(rawUrl, safeBase, title)) {
+            is PdfDownloadResult.Downloaded -> {
+                val docInfo = attachDownloadedPdf(profileId, res.metadata)
+                Result.success(docInfo)
+            }
+            is PdfDownloadResult.Unavailable -> Result.failure(IllegalStateException(res.reason))
+        }
+    }
+
+    private fun rankAndDedupeSources(
+        rawSources: List<DiscoveredWebSource>,
+        portalUrl: String,
+        brand: String
+    ): List<DiscoveredWebSource> {
+        val combined = buildList {
+            addAll(rawSources)
+            if (portalUrl.isNotBlank() && !portalUrl.contains("google.com/search", ignoreCase = true)) {
+                add(
+                    DiscoveredWebSource(
+                        title = "${brand.ifBlank { "Manufacturer" }} Official Manuals",
+                        url = portalUrl,
+                        isDirectPdf = portalUrl.substringBefore('?').endsWith(".pdf", ignoreCase = true)
+                    )
+                )
+            }
+        }
+        return combined
+            .filter {
+                val u = it.url.lowercase()
+                (u.startsWith("https://") || u.startsWith("http://")) &&
+                    !u.contains("vertexaisearch.cloud.google.com/grounding-api-redirect")
+            }
+            .distinctBy { it.url.lowercase() }
+            .sortedByDescending { src ->
+                val u = src.url.lowercase()
+                var s = 0
+                if (src.isDirectPdf || u.substringBefore('?').endsWith(".pdf")) s += 10
+                if (u.contains("parts") || u.contains("ipl") || u.contains("manual")) s += 4
+                s
+            }
+            .take(6)
     }
 
     private suspend fun attachDownloadedPdf(

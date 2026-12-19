@@ -45,6 +45,9 @@ import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CloudDownload
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,17 +87,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.AiLookupState
 import com.example.data.ai.AiPartSuggestion
-import com.example.data.ai.PartsAiService
 import com.example.data.model.EquipmentProfileDetail
 import com.example.data.model.EquipmentStatus
 import com.example.data.model.IntervalUnit
 import com.example.data.model.PartPurchase
 import com.example.data.model.PdfDocumentInfo
+import com.example.data.model.PdfSource
 import com.example.data.model.ProfilePartItem
 import com.example.data.model.ProfileServiceSchedule
 import com.example.data.model.ServiceLog
 import com.example.data.model.ServiceScheduleStatus
 import com.example.data.model.TempPurpose
+import com.example.data.pdf.DiscoveredWebSource
+import com.example.data.pdf.ManufacturerPortals
 import com.example.data.repository.ManualFetchOutcome
 import com.example.ui.ai.AiPartsLookupSheet
 import com.example.ui.components.CategoryAvatar
@@ -143,8 +148,12 @@ fun ProfileDetailScreen(
     onUnlinkPdf: (Long) -> Unit,
     onGeneratePrintablePdf: ((PdfDocumentInfo) -> Unit) -> Unit,
     isFetchingPdf: Boolean = false,
+    isCheckingSite: Boolean = false,
     pdfFetchStatus: ManualFetchOutcome? = null,
     onFetchFullBreakdownPdf: () -> Unit = {},
+    onImportPdfUrl: (String) -> Unit = {},
+    onRetryDownloadSource: (DiscoveredWebSource) -> Unit = {},
+    onOpenManufacturerSite: ((String) -> Unit) -> Unit = {},
     onPromoteToFleet: () -> Unit = {},
     onAiSearch: (String) -> Unit,
     onAiReset: () -> Unit,
@@ -166,6 +175,8 @@ fun ProfileDetailScreen(
     var showLogServiceDialog by remember { mutableStateOf(false) }
     var completingSchedule by remember { mutableStateOf<ProfileServiceSchedule?>(null) }
     var showAddScheduleDialog by remember { mutableStateOf(false) }
+    var showImportUrlDialog by remember { mutableStateOf(false) }
+    var importUrlInput by remember { mutableStateOf("") }
 
     val pdfPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -365,8 +376,37 @@ fun ProfileDetailScreen(
                 }
             }
 
-            // Pinned Always-Available PDF Parts Breakdowns Hub
+            // Pinned One-Click Full Parts Breakdown & Offline PDFs Hub
             item {
+                val primaryBreakdownUrl = remember(profile.brand, profile.model, profile.modelYear) {
+                    ManufacturerPortals.buildPrimaryBreakdownUrl(profile.brand, profile.model, profile.modelYear)
+                }
+                val primaryBreakdownLabel = remember(profile.brand) {
+                    ManufacturerPortals.primaryBreakdownLabel(profile.brand)
+                }
+                val diagramsSearchUrl = remember(profile.brand, profile.model) {
+                    ManufacturerPortals.buildPartsTreeSearchUrl(profile.brand, profile.model)
+                }
+                val pdfWebSearchUrl = remember(profile.brand, profile.model, profile.modelYear) {
+                    ManufacturerPortals.buildDirectPdfSearchUrl(profile.brand, profile.model, profile.modelYear)
+                }
+                val cleanModelLabel = remember(profile.model) {
+                    ManufacturerPortals.cleanModelForSearch(profile.model)
+                }
+
+                fun openExternalUrl(url: String) {
+                    if (url.isBlank()) {
+                        onShowMessage("No link available for this machine.")
+                        return
+                    }
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                        context.startActivity(intent)
+                    }.onFailure {
+                        onShowMessage("Could not open browser.")
+                    }
+                }
+
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
@@ -378,37 +418,115 @@ fun ProfileDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = ForestGreen)
-                                Column {
-                                    Text(
-                                        text = "PDF Parts Breakdowns",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = OnForestGreenContainer
-                                    )
-                                    Text(
-                                        text = "Always available offline on device",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ForestGreen
-                                    )
-                                }
+                            Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = ForestGreen)
+                            Column {
+                                Text(
+                                    text = "Full Parts Breakdown",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = OnForestGreenContainer
+                                )
+                                Text(
+                                    text = "One-click exploded diagrams & offline PDFs",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ForestGreen
+                                )
                             }
                         }
 
-                        if (profile.pdfs.isEmpty()) {
+                        // Primary One-Click Action: Instant real exploded diagrams / OEM catalog (no AI wait, no quota, no 404)
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Button(
+                                onClick = { openExternalUrl(primaryBreakdownUrl) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("profile_open_full_breakdown_button"),
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                            ) {
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Open Full Parts Breakdown",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    maxLines = 1
+                                )
+                            }
                             Text(
-                                text = "No PDF attached yet — generate a printable breakdown sheet or attach a factory manual.",
-                                style = MaterialTheme.typography.bodySmall,
+                                text = "Opens $primaryBreakdownLabel for ${profile.brand} $cleanModelLabel",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = OnForestGreenContainer.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+
+                        // Compact 1-click quick-links row
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { openExternalUrl(diagramsSearchUrl) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("profile_open_diagrams_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, ForestGreen),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Text("Diagrams", color = ForestGreen, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    onOpenManufacturerSite { liveUrl -> openExternalUrl(liveUrl) }
+                                },
+                                enabled = !isCheckingSite,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("profile_open_mfr_site_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, ForestGreen),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                if (isCheckingSite) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        strokeWidth = 2.dp,
+                                        color = ForestGreen
+                                    )
+                                } else {
+                                    Text("Mfr Site", color = ForestGreen, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { openExternalUrl(pdfWebSearchUrl) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("profile_web_pdf_search_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, ForestGreen),
+                                contentPadding = PaddingValues(horizontal = 8.dp)
+                            ) {
+                                Text("PDF Web", color = ForestGreen, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+
+                        // Saved Offline PDFs
+                        if (profile.pdfs.isNotEmpty()) {
+                            Text(
+                                text = "Saved Offline (${profile.pdfs.size})",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
                                 color = OnForestGreenContainer
                             )
-                        } else {
                             profile.pdfs.forEach { doc ->
                                 Surface(
                                     onClick = { onOpenPdf(doc) },
@@ -426,11 +544,19 @@ fun ProfileDetailScreen(
                                     ) {
                                         Icon(Icons.Rounded.Description, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(22.dp))
                                         Column(modifier = Modifier.weight(1f)) {
+                                            val sourceBadge = when {
+                                                doc.source == PdfSource.IMPORTED -> "Factory PDF"
+                                                doc.title.contains("AI Parts Breakdown", ignoreCase = true) ||
+                                                    doc.title.contains("Offline IPL", ignoreCase = true) ||
+                                                    doc.title.contains("Local Fallback", ignoreCase = true) -> "AI Breakdown"
+                                                doc.isCustomOverride -> "Unit Sheet"
+                                                else -> "From Rule"
+                                            }
                                             Text(doc.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
-                                                "${doc.pageCount} pg · ${formatFileSize(doc.fileSizeBytes)} · ${if (doc.isCustomOverride) "Unit PDF" else "From Rule"}",
+                                                "${doc.pageCount} pg · ${formatFileSize(doc.fileSizeBytes)} · $sourceBadge",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = if (doc.source == PdfSource.IMPORTED) ForestGreen else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         if (doc.isCustomOverride) {
@@ -452,6 +578,7 @@ fun ProfileDetailScreen(
                             }
                         }
 
+                        // Compact offline PDF tools
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -463,24 +590,28 @@ fun ProfileDetailScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("profile_attach_pdf_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, ForestGreen)
+                                border = BorderStroke(1.dp, SageBorder)
                             ) {
                                 Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Attach PDF", color = ForestGreen, maxLines = 1)
+                                Text("Attach PDF", color = OnForestGreenContainer, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                             }
-                            Button(
-                                onClick = { onGeneratePrintablePdf { doc -> onOpenPdf(doc) } },
+                            OutlinedButton(
+                                onClick = {
+                                    importUrlInput = ""
+                                    showImportUrlDialog = true
+                                },
+                                enabled = !isFetchingPdf,
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = 48.dp)
-                                    .testTag("profile_generate_pdf_button"),
+                                    .testTag("profile_import_pdf_url_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                                border = BorderStroke(1.dp, SageBorder)
                             ) {
-                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Link, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Parts Sheet", maxLines = 1)
+                                Text("From URL", color = OnForestGreenContainer, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                             }
                         }
 
@@ -505,41 +636,29 @@ fun ProfileDetailScreen(
                                         color = MaterialTheme.colorScheme.onPrimary
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Fetching…", maxLines = 1)
+                                    Text("Saving…", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                 } else {
                                     Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("Fetch Full PDF", maxLines = 1)
+                                    Text("Save Offline PDF", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
-                            val webLookupUrl = profile.sourceManualUrl.ifBlank {
-                                PartsAiService.buildWebPdfSearchUrl(profile.brand, profile.model, profile.modelYear)
-                            }
-                            if (webLookupUrl.isNotBlank()) {
-                                OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(webLookupUrl))
-                                            context.startActivity(intent)
-                                        }.onFailure {
-                                            onShowMessage("Could not open browser for PDF search.")
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("profile_open_mfr_site_button"),
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, ForestGreen)
-                                ) {
-                                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(if (profile.sourceManualUrl.isNotBlank()) "Mfr Site" else "Web PDF", color = ForestGreen, maxLines = 1)
-                                }
+                            OutlinedButton(
+                                onClick = { onGeneratePrintablePdf { doc -> onOpenPdf(doc) } },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("profile_generate_pdf_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, SageBorder)
+                            ) {
+                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Parts Sheet", color = OnForestGreenContainer, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                             }
                         }
 
-                        // Persistent inline fetch status so the user always sees what happened
+                        // Persistent inline fetch status (clean, no raw quota dumps)
                         pdfFetchStatus?.let { status ->
                             val isError = status is ManualFetchOutcome.Failed
                             val bannerBg = if (isError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surface
@@ -548,9 +667,19 @@ fun ProfileDetailScreen(
                                 is ManualFetchOutcome.DownloadedOfficialPdf ->
                                     "Official manufacturer PDF downloaded (${status.pdf.pageCount} pg)."
                                 is ManualFetchOutcome.GeneratedFullOfflinePdf ->
-                                    "Saved ${status.pdf.pageCount}-page offline breakdown (${status.partCount} parts across ${status.sectionCount} assemblies). ${status.fallbackReason}"
+                                    "Saved ${status.pdf.pageCount}-page AI Breakdown (${status.partCount} parts across ${status.sectionCount} assemblies — not a factory PDF). ${status.fallbackReason}"
                                 is ManualFetchOutcome.Failed ->
                                     "Fetch failed: ${status.message}"
+                            }
+                            val groundingNote = when (status) {
+                                is ManualFetchOutcome.DownloadedOfficialPdf -> status.groundingNote
+                                is ManualFetchOutcome.GeneratedFullOfflinePdf -> status.groundingNote
+                                is ManualFetchOutcome.Failed -> status.groundingNote
+                            }
+                            val foundSources = when (status) {
+                                is ManualFetchOutcome.DownloadedOfficialPdf -> emptyList()
+                                is ManualFetchOutcome.GeneratedFullOfflinePdf -> status.discoveredSources
+                                is ManualFetchOutcome.Failed -> status.discoveredSources
                             }
                             Surface(
                                 color = bannerBg,
@@ -558,12 +687,89 @@ fun ProfileDetailScreen(
                                 border = BorderStroke(1.dp, if (isError) AlertRed.copy(alpha = 0.4f) else SageBorder),
                                 modifier = Modifier.fillMaxWidth().testTag("profile_pdf_fetch_status")
                             ) {
-                                Text(
-                                    text = statusText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = bannerFg,
-                                    modifier = Modifier.padding(10.dp)
-                                )
+                                Column(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = bannerFg
+                                    )
+                                    if (!groundingNote.isNullOrBlank()) {
+                                        Text(
+                                            text = "Search note: $groundingNote",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = bannerFg.copy(alpha = 0.8f)
+                                        )
+                                    }
+                                    if (foundSources.isNotEmpty()) {
+                                        Text(
+                                            text = "Found Online Links (${foundSources.size})",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ForestGreen
+                                        )
+                                        foundSources.take(5).forEachIndexed { idx, src ->
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = SoftSageSurface,
+                                                border = BorderStroke(1.dp, SageBorder),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            text = src.title.ifBlank { "Manufacturer Link" },
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        Text(
+                                                            text = if (src.isDirectPdf) "Direct PDF · ${src.url}" else src.url,
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = { onRetryDownloadSource(src) },
+                                                        enabled = !isFetchingPdf,
+                                                        modifier = Modifier.testTag("profile_source_download_$idx")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.Download,
+                                                            contentDescription = "Try downloading PDF from ${src.title}",
+                                                            tint = ForestGreen
+                                                        )
+                                                    }
+                                                    IconButton(
+                                                        onClick = {
+                                                            runCatching {
+                                                                val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(src.url))
+                                                                context.startActivity(intent)
+                                                            }.onFailure {
+                                                                onShowMessage("Could not open link.")
+                                                            }
+                                                        },
+                                                        modifier = Modifier.testTag("profile_source_open_$idx")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Rounded.OpenInBrowser,
+                                                            contentDescription = "Open ${src.title} in browser",
+                                                            tint = ForestGreen
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -898,6 +1104,49 @@ fun ProfileDetailScreen(
             onSave = { name, interval, unit, warn, lastMeter ->
                 onSaveSchedule(name, interval, unit, warn, lastMeter)
                 showAddScheduleDialog = false
+            }
+        )
+    }
+
+    if (showImportUrlDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportUrlDialog = false },
+            title = { Text("Save PDF from URL") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Paste a direct link to a manufacturer parts manual (.pdf) or manuals page. TurfParts will download and store it offline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = importUrlInput,
+                        onValueChange = { importUrlInput = it },
+                        label = { Text("HTTPS PDF or manual page URL") },
+                        placeholder = { Text("https://…/parts-manual.pdf") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("profile_pdf_url_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = importUrlInput.trim()
+                        if (trimmed.isNotBlank()) {
+                            onImportPdfUrl(trimmed)
+                        }
+                        showImportUrlDialog = false
+                    },
+                    enabled = importUrlInput.trim().startsWith("http", ignoreCase = true),
+                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                    modifier = Modifier.testTag("profile_pdf_url_confirm_button")
+                ) { Text("Download PDF") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportUrlDialog = false }) { Text("Cancel") }
             }
         )
     }
