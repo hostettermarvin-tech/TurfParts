@@ -84,7 +84,7 @@ fun FleetScreen(
                     .fillMaxWidth()
                     .height(126.dp),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, SageBorder)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     Image(
@@ -93,15 +93,16 @@ fun FleetScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
+                    val bannerBase = MaterialTheme.colorScheme.background
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.horizontalGradient(
                                     colors = listOf(
-                                        Color(0xF5F5F7F4),
-                                        Color(0xE8F5F7F4),
-                                        Color(0x40F5F7F4)
+                                        bannerBase.copy(alpha = 0.96f),
+                                        bannerBase.copy(alpha = 0.90f),
+                                        bannerBase.copy(alpha = 0.25f)
                                     )
                                 )
                             )
@@ -115,17 +116,17 @@ fun FleetScreen(
                         Text(
                             text = "Equipment Fleet",
                             style = MaterialTheme.typography.headlineMedium,
-                            color = ForestGreen
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "${state.totalCount} numbered units · Offline PDFs",
+                            text = "${state.totalCount} numbered units Â· Offline PDFs",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (state.dueOrOverdueCount > 0) {
                             Spacer(modifier = Modifier.height(2.dp))
                             Surface(
-                                color = WorkshopAmberContainer,
+                                color = MaterialTheme.colorScheme.tertiaryContainer,
                                 shape = RoundedCornerShape(999.dp)
                             ) {
                                 Row(
@@ -165,7 +166,7 @@ fun FleetScreen(
                     Text("Search unit #, brand, model, or OEM part #")
                 },
                 leadingIcon = {
-                    Icon(Icons.Rounded.Search, contentDescription = null, tint = ForestGreen)
+                    Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                 },
                 trailingIcon = {
                     if (state.searchQuery.isNotEmpty()) {
@@ -179,8 +180,8 @@ fun FleetScreen(
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedContainerColor = MaterialTheme.colorScheme.surface,
                     unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = ForestGreen,
-                    unfocusedBorderColor = SageBorder
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
                 )
             )
         }
@@ -200,8 +201,8 @@ fun FleetScreen(
                         },
                         label = { Text("All (${state.totalCount})") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ForestGreenContainer,
-                            selectedLabelColor = OnForestGreenContainer
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     )
                 }
@@ -211,7 +212,7 @@ fun FleetScreen(
                         onClick = onToggleServiceDue,
                         label = { Text("Service Due (${state.dueOrOverdueCount})") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = WorkshopAmberContainer,
+                            selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     )
@@ -222,8 +223,8 @@ fun FleetScreen(
                         onClick = { onSelectCategory(cat.id) },
                         label = { Text(cat.name) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ForestGreenContainer,
-                            selectedLabelColor = OnForestGreenContainer
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     )
                 }
@@ -238,7 +239,7 @@ fun FleetScreen(
                         .padding(vertical = 24.dp),
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, SageBorder)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier.padding(28.dp),
@@ -264,6 +265,7 @@ fun FleetScreen(
             items(state.profiles, key = { it.id }) { unit ->
                 FleetUnitCard(
                     unit = unit,
+                    matchedParts = state.matchedPartsByProfile[unit.id].orEmpty(),
                     onClick = { onOpenProfile(unit) },
                     onPdfClick = { onOpenPdf(unit) }
                 )
@@ -277,6 +279,7 @@ fun FleetScreen(
 @Composable
 private fun FleetUnitCard(
     unit: EquipmentProfileSummary,
+    matchedParts: List<FleetMatchedPart>,
     onClick: () -> Unit,
     onPdfClick: () -> Unit
 ) {
@@ -287,7 +290,7 @@ private fun FleetUnitCard(
             .testTag("fleet_unit_card_${unit.unitNumber}"),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SageBorder),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 1.dp
     ) {
         Column(
@@ -303,14 +306,14 @@ private fun FleetUnitCard(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(12.dp))
-                        .background(ForestGreenContainer)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = unit.unitNumber,
                         style = MonoStyles.UnitBadge,
-                        color = ForestGreen
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -331,7 +334,7 @@ private fun FleetUnitCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "·",
+                            text = "Â·",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Icon(
@@ -355,6 +358,58 @@ private fun FleetUnitCard(
                     categoryName = unit.categoryName,
                     size = 40.dp
                 )
+            }
+
+            if (matchedParts.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("fleet_matched_parts_${unit.unitNumber}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "MATCHING PARTS",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        matchedParts.take(3).forEach { part ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Part #: ${part.oemNumber}",
+                                    style = MonoStyles.PartNumber,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                if (part.name.isNotBlank()) {
+                                    Text(
+                                        text = "Â· ${part.name}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                        if (matchedParts.size > 3) {
+                            Text(
+                                text = "+${matchedParts.size - 3} more matching parts â€” open unit to see all",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
             }
 
             Row(

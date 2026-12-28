@@ -25,13 +25,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
@@ -47,6 +52,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -80,10 +86,12 @@ import com.example.data.model.MeterUnit
 import com.example.data.model.PartCatalogItem
 import com.example.data.model.PdfDocumentInfo
 import com.example.data.model.RuleTemplate
+import com.example.data.parts.BuyPartTarget
 import com.example.ui.ai.AiPartsLookupSheet
 import com.example.ui.components.CategoryAvatar
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatFileSize
+import com.example.ui.parts.PartBuySheet
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.ForestGreenContainer
@@ -106,6 +114,8 @@ fun AdminScreen(
     dataModeStatus: DataModeStatus,
     aiState: AiLookupState,
     isFetchingPdf: Boolean = false,
+    darkMode: Boolean = false,
+    onToggleDarkMode: () -> Unit = {},
     onUnlockPin: (String) -> Unit,
     onClearPinError: () -> Unit,
     onLockAdmin: () -> Unit,
@@ -145,11 +155,25 @@ fun AdminScreen(
     var editingRule by remember { mutableStateOf<RuleTemplate?>(null) }
     var showPartDialog by remember { mutableStateOf(false) }
     var editingPart by remember { mutableStateOf<PartCatalogItem?>(null) }
+    var catalogSearchQuery by remember { mutableStateOf("") }
+    var buyTarget by remember { mutableStateOf<BuyPartTarget?>(null) }
     var showAiSheet by remember { mutableStateOf(false) }
     var showPinDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var pendingPdfRuleId by remember { mutableStateOf<Long?>(null) }
+
+    val filteredCatalogParts = remember(catalogParts, catalogSearchQuery) {
+        val q = catalogSearchQuery.trim().lowercase()
+        if (q.isEmpty()) catalogParts else catalogParts.filter { part ->
+            part.name.lowercase().contains(q) ||
+                part.oemNumber.lowercase().contains(q) ||
+                part.altNumber.lowercase().contains(q) ||
+                part.supplier.lowercase().contains(q) ||
+                part.partType.lowercase().contains(q) ||
+                part.notes.lowercase().contains(q)
+        }
+    }
 
     val rulePdfPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -174,7 +198,7 @@ fun AdminScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text("Admin Console", style = MaterialTheme.typography.headlineMedium, color = ForestGreen)
+                    Text("Admin Console", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                     Text(
                         "Rules, PDFs, auto-generator & local vault",
                         style = MaterialTheme.typography.bodySmall,
@@ -202,8 +226,8 @@ fun AdminScreen(
                         onClick = { onSelectSubTab(tab) },
                         shape = SegmentedButtonDefaults.itemShape(idx, AdminSubTab.entries.size),
                         colors = SegmentedButtonDefaults.colors(
-                            activeContainerColor = ForestGreenContainer,
-                            activeContentColor = OnForestGreenContainer
+                            activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ),
                         modifier = Modifier.testTag("admin_tab_${tab.name.lowercase()}")
                     ) {
@@ -236,7 +260,7 @@ fun AdminScreen(
                     onClick = { editingRule = null; showRuleDialog = true },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_new_rule_button"),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -267,7 +291,7 @@ fun AdminScreen(
                         onClick = { showAiSheet = true },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("admin_ai_lookup_button"),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -284,35 +308,116 @@ fun AdminScreen(
                     }
                 }
             }
-            items(catalogParts, key = { it.id }) { part ->
-                Surface(
+            item {
+                OutlinedTextField(
+                    value = catalogSearchQuery,
+                    onValueChange = { catalogSearchQuery = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_parts_search_input"),
+                    placeholder = { Text("Search catalog by name, part #, or supplier") },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    trailingIcon = {
+                        if (catalogSearchQuery.isNotEmpty()) {
+                            IconButton(onClick = { catalogSearchQuery = "" }) {
+                                Icon(Icons.Rounded.Clear, contentDescription = "Clear catalog search")
+                            }
+                        }
+                    },
+                    singleLine = true,
                     shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, SageBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                    )
+                )
+            }
+            if (catalogSearchQuery.isNotBlank()) {
+                item {
+                    Text(
+                        text = "${filteredCatalogParts.size} of ${catalogParts.size} parts",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            if (filteredCatalogParts.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(part.name, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "${part.oemNumber}${if (part.altNumber.isNotBlank()) " · Alt ${part.altNumber}" else ""}",
-                                style = MonoStyles.Metric,
-                                color = ForestGreen
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(28.dp)
                             )
+                            Text("No matching parts", style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "${part.partType} · ${formatCurrency(part.unitCost)} · ${part.supplier}",
+                                "Try a different part name, OEM number, or supplier.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        IconButton(onClick = { editingPart = part; showPartDialog = true }) {
-                            Icon(Icons.Rounded.Edit, contentDescription = "Edit part", tint = ForestGreen)
-                        }
-                        IconButton(onClick = { onDeleteCatalogPart(part.id) }) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete part", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } else {
+                items(filteredCatalogParts, key = { it.id }) { part ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(part.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    text = "Part #: ${part.oemNumber}${if (part.altNumber.isNotBlank()) " Â· Alt ${part.altNumber}" else ""}",
+                                    style = MonoStyles.PartNumber,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "${part.partType} Â· ${formatCurrency(part.unitCost)} Â· ${part.supplier}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    buyTarget = BuyPartTarget(
+                                        partName = part.name,
+                                        oemNumber = part.oemNumber,
+                                        altNumber = part.altNumber,
+                                        supplier = part.supplier
+                                    )
+                                },
+                                modifier = Modifier.testTag("admin_catalog_buy_button_${part.id}")
+                            ) {
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = "Buy part online", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            IconButton(onClick = { editingPart = part; showPartDialog = true }) {
+                                Icon(Icons.Rounded.Edit, contentDescription = "Edit part", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            IconButton(onClick = { onDeleteCatalogPart(part.id) }) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete part", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -321,28 +426,73 @@ fun AdminScreen(
 
         // 4. SETTINGS (PIN, Offline PDF Vault, Local Only v1 / v2 Export, Reset/Clear)
         if (activeSubTab == AdminSubTab.SETTINGS) {
+            // Appearance
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (darkMode) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .padding(8.dp)
+                                    .size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Dark Mode", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = if (darkMode) "Dark colors enabled" else "Light colors enabled",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = darkMode,
+                            onCheckedChange = { onToggleDarkMode() },
+                            modifier = Modifier.testTag("admin_dark_mode_switch")
+                        )
+                    }
+                }
+            }
+
             // Storage Mode & v2 Readiness Card
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    color = ForestGreenContainer,
-                    border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.28f))
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f))
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.Storage, contentDescription = null, tint = ForestGreen)
-                            Text(dataModeStatus.modeLabel, style = MaterialTheme.typography.titleMedium, color = OnForestGreenContainer)
+                            Icon(Icons.Rounded.Storage, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Text(dataModeStatus.modeLabel, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                         Text(
                             dataModeStatus.description,
                             style = MaterialTheme.typography.bodySmall,
-                            color = OnForestGreenContainer
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = "${dataModeStatus.profileCount} Units · ${dataModeStatus.ruleCount} Rules · ${dataModeStatus.catalogPartCount} Parts · ${dataModeStatus.purchaseCount} Purchases · ${dataModeStatus.serviceLogCount} Service Logs",
+                            text = "${dataModeStatus.profileCount} Units Â· ${dataModeStatus.ruleCount} Rules Â· ${dataModeStatus.catalogPartCount} Parts Â· ${dataModeStatus.purchaseCount} Purchases Â· ${dataModeStatus.serviceLogCount} Service Logs",
                             style = MonoStyles.Metric,
-                            color = ForestGreen
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Button(
                             onClick = {
@@ -352,7 +502,7 @@ fun AdminScreen(
                             },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("admin_export_json_button"),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -369,21 +519,21 @@ fun AdminScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, SageBorder)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = ForestGreen)
+                            Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Text("Offline PDF Vault", style = MaterialTheme.typography.titleSmall)
                         }
                         Text(
-                            "${vault.totalDocuments} PDF(s) stored locally · ${formatFileSize(vault.totalBytes)}",
+                            "${vault.totalDocuments} PDF(s) stored locally Â· ${formatFileSize(vault.totalBytes)}",
                             style = MonoStyles.Metric,
-                            color = ForestGreen
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            "${vault.importedCount} imported manual(s) · ${vault.generatedCount} generated breakdown sheet(s)" +
-                                if (vault.missingFilesCount > 0) " · ${vault.missingFilesCount} missing" else " · All verified",
+                            "${vault.importedCount} imported manual(s) Â· ${vault.generatedCount} generated breakdown sheet(s)" +
+                                if (vault.missingFilesCount > 0) " Â· ${vault.missingFilesCount} missing" else " Â· All verified",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -397,7 +547,7 @@ fun AdminScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, SageBorder)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
@@ -422,7 +572,7 @@ fun AdminScreen(
                             onClick = { showClearConfirm = true },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = AlertRed)
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
                         ) {
                             Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -461,6 +611,10 @@ fun AdminScreen(
         )
     }
 
+    buyTarget?.let { target ->
+        PartBuySheet(target = target, onDismiss = { buyTarget = null })
+    }
+
     if (showAiSheet) {
         AiPartsLookupSheet(
             title = "AI Catalog Part Lookup",
@@ -495,7 +649,7 @@ fun AdminScreen(
             title = { Text("Reset to Sample Fleet?") },
             text = { Text("This replaces current local data with the starter landscaping fleet, PDFs, purchase records, and service logs.") },
             confirmButton = {
-                Button(onClick = { onResetSampleFleet(); showResetConfirm = false }, colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)) {
+                Button(onClick = { onResetSampleFleet(); showResetConfirm = false }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)) {
                     Text("Reset")
                 }
             },
@@ -509,7 +663,13 @@ fun AdminScreen(
             title = { Text("Clear All Local Data?") },
             text = { Text("This permanently removes all equipment profiles, PDFs, purchases, and service history from this device.") },
             confirmButton = {
-                Button(onClick = { onClearAllData(); showClearConfirm = false }, colors = ButtonDefaults.buttonColors(containerColor = AlertRed)) {
+                Button(
+                    onClick = { onClearAllData(); showClearConfirm = false },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    )
+                ) {
                     Text("Clear All")
                 }
             },
@@ -613,10 +773,10 @@ private fun AutoGenerateCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SageBorder)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Auto-Generate Numbered Profiles", style = MaterialTheme.typography.titleMedium, color = ForestGreen)
+            Text("Auto-Generate Numbered Profiles", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Text(
                 "Enter a Serial # or 17-char VIN to auto-fill specs, or match a Brand & Model rule.",
                 style = MaterialTheme.typography.bodySmall,
@@ -644,7 +804,7 @@ private fun AutoGenerateCard(
                 Button(
                     onClick = { triggerDecode() },
                     enabled = !isDecoding && serialText.trim().length >= 4,
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .height(56.dp)
@@ -679,32 +839,32 @@ private fun AutoGenerateCard(
 
             decodedResult?.let { decoded ->
                 Surface(
-                    color = ForestGreenContainer.copy(alpha = 0.72f),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "${decoded.sourceLabel} · ${decoded.confidence}",
+                            text = "${decoded.sourceLabel} Â· ${decoded.confidence}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = OnForestGreenContainer
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
                             text = "${decoded.modelYear ?: ""} ${decoded.brand} ${decoded.model}".trim().ifBlank { "Partial match" },
                             style = MaterialTheme.typography.titleSmall,
-                            color = OnForestGreenContainer
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         val specs = listOfNotNull(
                             decoded.engineSpec.takeIf { it.isNotBlank() }?.let { "Eng: $it" },
                             decoded.oilSpec.takeIf { it.isNotBlank() }?.let { "Oil: $it" },
                             decoded.fuelSpec.takeIf { it.isNotBlank() }?.let { "Fuel: $it" }
-                        ).joinToString(" · ")
+                        ).joinToString(" Â· ")
                         if (specs.isNotBlank()) {
-                            Text(specs, style = MaterialTheme.typography.bodySmall, color = OnForestGreenContainer)
+                            Text(specs, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
                         if (decoded.notes.isNotBlank()) {
-                            Text(decoded.notes, style = MaterialTheme.typography.labelSmall, color = OnForestGreenContainer.copy(alpha = 0.85f))
+                            Text(decoded.notes, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f))
                         }
                         if (decoded.brand.isNotBlank() && decoded.model.isNotBlank()) {
                             TextButton(
@@ -713,7 +873,7 @@ private fun AutoGenerateCard(
                             ) {
                                 Text(
                                     if (useDirectFromDecoded) "Using decoded details directly (tap to use Rule)" else "Use decoded details directly without Rule",
-                                    color = ForestGreen
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -723,14 +883,14 @@ private fun AutoGenerateCard(
 
             ExposedDropdownMenuBox(expanded = catExpanded, onExpandedChange = { catExpanded = it }) {
                 OutlinedTextField(
-                    value = selectedCategory?.let { "${it.name} (${it.rangeStart}–${it.rangeEnd})" } ?: "No categories",
+                    value = selectedCategory?.let { "${it.name} (${it.rangeStart}â€“${it.rangeEnd})" } ?: "No categories",
                     onValueChange = {}, readOnly = true, label = { Text("1. Category") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catExpanded) },
                     modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable), singleLine = true
                 )
                 ExposedDropdownMenu(expanded = catExpanded, onDismissRequest = { catExpanded = false }) {
                     categories.forEach { cat ->
-                        DropdownMenuItem(text = { Text("${cat.name} (${cat.rangeStart}–${cat.rangeEnd})") }, onClick = {
+                        DropdownMenuItem(text = { Text("${cat.name} (${cat.rangeStart}â€“${cat.rangeEnd})") }, onClick = {
                             selectedCategory = cat
                             catExpanded = false
                         })
@@ -758,14 +918,14 @@ private fun AutoGenerateCard(
 
                 selectedRule?.let { rule ->
                     Surface(
-                        color = SoftSageSurface,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("Rule will auto-attach:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = ForestGreen)
+                            Text("Rule will auto-attach:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             Text(
-                                "${rule.parts.size} parts  ·  ${rule.pdfs.size} offline PDF(s)  ·  ${rule.schedules.size} service schedule(s)",
+                                "${rule.parts.size} parts  Â·  ${rule.pdfs.size} offline PDF(s)  Â·  ${rule.schedules.size} service schedule(s)",
                                 style = MonoStyles.Metric,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -782,7 +942,7 @@ private fun AutoGenerateCard(
                 )
                 OutlinedTextField(
                     value = countText, onValueChange = { countText = it.filter { c -> c.isDigit() }.take(2) },
-                    label = { Text("Qty (1–20)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = { Text("Qty (1â€“20)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true, modifier = Modifier.weight(1f),
                     enabled = !useDirectFromDecoded
                 )
@@ -802,7 +962,7 @@ private fun AutoGenerateCard(
             }
 
             Surface(
-                color = ForestGreenContainer.copy(alpha = 0.65f),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -815,12 +975,12 @@ private fun AutoGenerateCard(
                         Text(
                             text = "Auto-fetch full parts PDF",
                             style = MaterialTheme.typography.labelLarge,
-                            color = OnForestGreenContainer
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
                             text = "Searches web for official PDF or compiles offline breakdown.",
                             style = MaterialTheme.typography.bodySmall,
-                            color = OnForestGreenContainer.copy(alpha = 0.85f)
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                         )
                     }
                     Spacer(Modifier.width(8.dp))
@@ -874,7 +1034,7 @@ private fun AutoGenerateCard(
                 enabled = !isFetchingPdf && startNumber.isNotBlank() && (useDirectFromDecoded || selectedRule != null),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("admin_generate_button"),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) {
                 if (isFetchingPdf) {
                     CircularProgressIndicator(
@@ -883,7 +1043,7 @@ private fun AutoGenerateCard(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Fetching Breakdown PDF…")
+                    Text("Fetching Breakdown PDFâ€¦")
                 } else {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
@@ -908,7 +1068,7 @@ private fun RuleCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SageBorder)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -922,13 +1082,13 @@ private fun RuleCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("${rule.brand} ${rule.model}", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "${rule.categoryName} · ${rule.matchingProfileCount} unit(s)",
+                        "${rule.categoryName} Â· ${rule.matchingProfileCount} unit(s)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(onClick = onEdit) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Edit rule", tint = ForestGreen)
+                    Icon(Icons.Rounded.Edit, contentDescription = "Edit rule", tint = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete rule", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -936,23 +1096,23 @@ private fun RuleCard(
             }
 
             Text(
-                "${rule.parts.size} parts · ${rule.pdfs.size} PDF(s) · ${rule.schedules.size} schedule(s)",
+                "${rule.parts.size} parts Â· ${rule.pdfs.size} PDF(s) Â· ${rule.schedules.size} schedule(s)",
                 style = MonoStyles.Metric,
-                color = ForestGreen
+                color = MaterialTheme.colorScheme.primary
             )
 
             rule.pdfs.forEach { pdf ->
                 Surface(
                     onClick = { onPreviewPdf(pdf) },
                     shape = RoundedCornerShape(10.dp),
-                    color = SoftSageSurface,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("${pdf.title} (${pdf.pageCount}p)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         IconButton(onClick = { onUnlinkPdf(pdf.id) }) {
@@ -976,7 +1136,7 @@ private fun RuleCard(
                     onClick = onSync,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))

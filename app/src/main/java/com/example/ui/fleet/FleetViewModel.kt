@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.EquipmentCategory
 import com.example.data.model.EquipmentProfileSummary
+import com.example.data.model.ProfilePartItem
 import com.example.data.model.ServiceScheduleStatus
 import com.example.data.repository.EquipmentRepository
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,12 +14,19 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+data class FleetMatchedPart(
+    val oemNumber: String,
+    val name: String,
+    val altNumber: String
+)
+
 data class FleetUiState(
     val searchQuery: String = "",
     val selectedCategoryId: Long? = null,
     val onlyServiceDue: Boolean = false,
     val categories: List<EquipmentCategory> = emptyList(),
     val profiles: List<EquipmentProfileSummary> = emptyList(),
+    val matchedPartsByProfile: Map<Long, List<FleetMatchedPart>> = emptyMap(),
     val totalCount: Int = 0,
     val dueOrOverdueCount: Int = 0
 )
@@ -37,7 +45,8 @@ class FleetViewModel(
         onlyServiceDue,
         repository.categoriesFlow,
         repository.profileSummariesFlow,
-        repository.profileSearchIndexFlow
+        repository.profileSearchIndexFlow,
+        repository.profilePartsByProfileFlow
     ) { values ->
         val query = (values[0] as String).trim().lowercase()
         val catId = values[1] as Long?
@@ -48,6 +57,8 @@ class FleetViewModel(
         val allProfiles = (values[4] as List<EquipmentProfileSummary>).filter { !it.isTemporary }
         @Suppress("UNCHECKED_CAST")
         val searchIndex = values[5] as Map<Long, String>
+        @Suppress("UNCHECKED_CAST")
+        val partsByProfile = values[6] as Map<Long, List<ProfilePartItem>>
 
         val dueCount = allProfiles.count { it.worstServiceStatus != ServiceScheduleStatus.ON_TRACK }
 
@@ -65,12 +76,33 @@ class FleetViewModel(
             catOk && dueOk && queryOk
         }
 
+        val matchedPartsByProfile: Map<Long, List<FleetMatchedPart>> = if (query.isEmpty()) {
+            emptyMap()
+        } else {
+            partsByProfile.mapValues { (_, parts) ->
+                parts.filter { part ->
+                    part.oemNumber.lowercase().contains(query) ||
+                        part.altNumber.lowercase().contains(query) ||
+                        part.name.lowercase().contains(query) ||
+                        part.supplier.lowercase().contains(query) ||
+                        part.partType.lowercase().contains(query)
+                }.map { part ->
+                    FleetMatchedPart(
+                        oemNumber = part.oemNumber,
+                        name = part.name,
+                        altNumber = part.altNumber
+                    )
+                }
+            }.filterValues { it.isNotEmpty() }
+        }
+
         FleetUiState(
             searchQuery = values[0] as String,
             selectedCategoryId = catId,
             onlyServiceDue = dueOnly,
             categories = categories,
             profiles = filtered,
+            matchedPartsByProfile = matchedPartsByProfile,
             totalCount = allProfiles.size,
             dueOrOverdueCount = dueCount
         )

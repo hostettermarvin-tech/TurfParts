@@ -35,6 +35,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -112,15 +114,36 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         setContent {
-            TurfPartsTheme(darkTheme = false) {
-                TurfPartsApp(container = appContainer)
+            val darkMode by appContainer.adminPreferences.darkModeFlow
+                .collectAsStateWithLifecycle(initialValue = false)
+
+            SideEffect {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !darkMode
+                controller.isAppearanceLightNavigationBars = !darkMode
+            }
+
+            TurfPartsTheme(darkTheme = darkMode) {
+                TurfPartsApp(
+                    container = appContainer,
+                    darkMode = darkMode,
+                    onToggleDarkMode = {
+                        lifecycleScope.launch {
+                            appContainer.adminPreferences.setDarkMode(!darkMode)
+                        }
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun TurfPartsApp(container: AppContainer) {
+private fun TurfPartsApp(
+    container: AppContainer,
+    darkMode: Boolean,
+    onToggleDarkMode: () -> Unit
+) {
     val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -172,9 +195,9 @@ private fun TurfPartsApp(container: AppContainer) {
                                 },
                                 label = { Text(stringResource(dest.labelRes)) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = OnForestGreenContainer,
-                                    selectedTextColor = ForestGreen,
-                                    indicatorColor = ForestGreenContainer
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
                                 ),
                                 modifier = Modifier.testTag(dest.testTag)
                             )
@@ -209,9 +232,9 @@ private fun TurfPartsApp(container: AppContainer) {
                                 },
                                 label = { Text(stringResource(dest.labelRes)) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = OnForestGreenContainer,
-                                    selectedTextColor = ForestGreen,
-                                    indicatorColor = ForestGreenContainer
+                                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
                                 ),
                                 modifier = Modifier.testTag(dest.testTag)
                             )
@@ -249,7 +272,9 @@ private fun TurfPartsApp(container: AppContainer) {
                                     }
                                 },
                                 onBrowseFleet = { navController.navigate(Routes.FLEET) },
-                                onGoToAdmin = { navController.navigate(Routes.ADMIN) }
+                                onGoToAdmin = { navController.navigate(Routes.ADMIN) },
+                                darkMode = darkMode,
+                                onToggleDarkMode = onToggleDarkMode
                             )
                         }
 
@@ -325,6 +350,8 @@ private fun TurfPartsApp(container: AppContainer) {
                                 dataModeStatus = dataMode,
                                 aiState = aiState,
                                 isFetchingPdf = isFetchingPdf,
+                                darkMode = darkMode,
+                                onToggleDarkMode = onToggleDarkMode,
                                 onUnlockPin = vm::unlockWithPin,
                                 onClearPinError = vm::clearPinError,
                                 onLockAdmin = vm::lockAdmin,

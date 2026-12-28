@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.ShoppingCart
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -63,6 +65,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -98,6 +101,7 @@ import com.example.data.model.ProfileServiceSchedule
 import com.example.data.model.ServiceLog
 import com.example.data.model.ServiceScheduleStatus
 import com.example.data.model.TempPurpose
+import com.example.data.parts.BuyPartTarget
 import com.example.data.pdf.DiscoveredWebSource
 import com.example.data.pdf.ManufacturerPortals
 import com.example.data.repository.ManualFetchOutcome
@@ -109,6 +113,7 @@ import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatDateShort
 import com.example.ui.components.formatFileSize
 import com.example.ui.components.formatMeter
+import com.example.ui.parts.PartBuySheet
 import com.example.ui.theme.AlertRed
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.ForestGreenContainer
@@ -165,6 +170,8 @@ fun ProfileDetailScreen(
     val context = LocalContext.current
     var selectedTab by remember { mutableStateOf(ProfileTab.PARTS) }
     var partTypeFilter by remember { mutableStateOf<String?>(null) }
+    var partSearchQuery by remember { mutableStateOf("") }
+    var buyPartTarget by remember { mutableStateOf<BuyPartTarget?>(null) }
     var showAiSheet by remember { mutableStateOf(false) }
     var showAddPartDialog by remember { mutableStateOf(false) }
     var showMeterDialog by remember { mutableStateOf(false) }
@@ -186,14 +193,25 @@ fun ProfileDetailScreen(
 
     if (profile == null) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("Loading machine profile…", style = MaterialTheme.typography.bodyLarge)
+            Text("Loading machine profileâ€¦", style = MaterialTheme.typography.bodyLarge)
         }
         return
     }
 
     val partTypes = remember(profile.parts) { profile.parts.map { it.partType }.distinct().sorted() }
-    val filteredParts = remember(profile.parts, partTypeFilter) {
-        if (partTypeFilter == null) profile.parts else profile.parts.filter { it.partType == partTypeFilter }
+    val filteredParts = remember(profile.parts, partTypeFilter, partSearchQuery) {
+        val query = partSearchQuery.trim().lowercase()
+        profile.parts.filter { part ->
+            val matchesType = partTypeFilter == null || part.partType == partTypeFilter
+            val matchesQuery = query.isEmpty() ||
+                part.name.lowercase().contains(query) ||
+                part.oemNumber.lowercase().contains(query) ||
+                part.altNumber.lowercase().contains(query) ||
+                part.supplier.lowercase().contains(query) ||
+                part.partType.lowercase().contains(query) ||
+                part.notes.lowercase().contains(query)
+            matchesType && matchesQuery
+        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -203,11 +221,11 @@ fun ProfileDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(color = ForestGreenContainer, shape = RoundedCornerShape(10.dp)) {
+                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(10.dp)) {
                         Text(
                             text = "#${profile.unitNumber}",
                             style = MonoStyles.UnitBadge,
-                            color = ForestGreen,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -239,7 +257,7 @@ fun ProfileDetailScreen(
                     }
                     context.startActivity(Intent.createChooser(shareIntent, "Share Parts List"))
                 }) {
-                    Icon(Icons.Rounded.Share, contentDescription = "Share parts list", tint = ForestGreen)
+                    Icon(Icons.Rounded.Share, contentDescription = "Share parts list", tint = MaterialTheme.colorScheme.primary)
                 }
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
@@ -256,7 +274,7 @@ fun ProfileDetailScreen(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, SageBorder)
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -289,7 +307,7 @@ fun ProfileDetailScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = buildString {
-                                        if (profile.modelYear != null) append("${profile.modelYear} · ")
+                                        if (profile.modelYear != null) append("${profile.modelYear} Â· ")
                                         if (profile.serialNumber.isNotBlank()) append("S/N ${profile.serialNumber}")
                                         else append(if (profile.isAutoGenerated) "Auto-generated profile" else "Manual profile")
                                     },
@@ -305,14 +323,14 @@ fun ProfileDetailScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(WorkshopAmberContainer.copy(alpha = 0.7f))
+                                    .background(MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f))
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "Temporary · ${purpose.label}",
+                                        text = "Temporary Â· ${purpose.label}",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -343,7 +361,7 @@ fun ProfileDetailScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(SoftSageSurface)
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -353,7 +371,7 @@ fun ProfileDetailScreen(
                                 Text(
                                     "${formatMeter(profile.currentMeterReading)} ${profile.meterUnit.shortLabel}",
                                     style = MonoStyles.UnitBadge,
-                                    color = ForestGreen
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                             if (profile.oilSpec.isNotBlank()) {
@@ -410,8 +428,8 @@ fun ProfileDetailScreen(
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp),
-                    color = ForestGreenContainer,
-                    border = BorderStroke(1.5.dp, ForestGreen.copy(alpha = 0.35f))
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -421,17 +439,17 @@ fun ProfileDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = ForestGreen)
+                            Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Column {
                                 Text(
                                     text = "Full Parts Breakdown",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = OnForestGreenContainer
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
                                 )
                                 Text(
                                     text = "One-click exploded diagrams & offline PDFs",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = ForestGreen
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
                         }
@@ -445,7 +463,7 @@ fun ProfileDetailScreen(
                                     .heightIn(min = 52.dp)
                                     .testTag("profile_open_full_breakdown_button"),
                                 shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) {
                                 Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
@@ -458,7 +476,7 @@ fun ProfileDetailScreen(
                             Text(
                                 text = primaryBreakdownLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = OnForestGreenContainer.copy(alpha = 0.8f),
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 4.dp)
@@ -477,10 +495,10 @@ fun ProfileDetailScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("profile_open_diagrams_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, ForestGreen),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
-                                Text("Diagrams", color = ForestGreen, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                Text("Diagrams", color = MaterialTheme.colorScheme.primary, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -492,17 +510,17 @@ fun ProfileDetailScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("profile_open_mfr_site_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, ForestGreen),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
                                 if (isCheckingSite) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(14.dp),
                                         strokeWidth = 2.dp,
-                                        color = ForestGreen
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 } else {
-                                    Text("Mfr Site", color = ForestGreen, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                    Text("Mfr Site", color = MaterialTheme.colorScheme.primary, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                             OutlinedButton(
@@ -512,10 +530,10 @@ fun ProfileDetailScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("profile_web_pdf_search_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, ForestGreen),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
                                 contentPadding = PaddingValues(horizontal = 8.dp)
                             ) {
-                                Text("PDF Web", color = ForestGreen, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                Text("PDF Web", color = MaterialTheme.colorScheme.primary, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                             }
                         }
 
@@ -525,14 +543,14 @@ fun ProfileDetailScreen(
                                 text = "Saved Offline (${profile.pdfs.size})",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = OnForestGreenContainer
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             profile.pdfs.forEach { doc ->
                                 Surface(
                                     onClick = { onOpenPdf(doc) },
                                     shape = RoundedCornerShape(12.dp),
                                     color = MaterialTheme.colorScheme.surface,
-                                    border = BorderStroke(1.dp, SageBorder),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("profile_pdf_item_${doc.id}")
@@ -542,7 +560,7 @@ fun ProfileDetailScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        Icon(Icons.Rounded.Description, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(22.dp))
+                                        Icon(Icons.Rounded.Description, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             val sourceBadge = when {
                                                 doc.source == PdfSource.IMPORTED -> "Factory PDF"
@@ -554,9 +572,9 @@ fun ProfileDetailScreen(
                                             }
                                             Text(doc.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
-                                                "${doc.pageCount} pg · ${formatFileSize(doc.fileSizeBytes)} · $sourceBadge",
+                                                "${doc.pageCount} pg Â· ${formatFileSize(doc.fileSizeBytes)} Â· $sourceBadge",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = if (doc.source == PdfSource.IMPORTED) ForestGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = if (doc.source == PdfSource.IMPORTED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         if (doc.isCustomOverride) {
@@ -567,7 +585,7 @@ fun ProfileDetailScreen(
                                         Button(
                                             onClick = { onOpenPdf(doc) },
                                             shape = RoundedCornerShape(10.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                             modifier = Modifier.heightIn(min = 40.dp)
                                         ) {
@@ -590,11 +608,11 @@ fun ProfileDetailScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("profile_attach_pdf_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, SageBorder)
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.AttachFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Attach PDF", color = OnForestGreenContainer, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                Text("Attach PDF", color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                             }
                             OutlinedButton(
                                 onClick = {
@@ -607,11 +625,11 @@ fun ProfileDetailScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("profile_import_pdf_url_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, SageBorder)
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Icon(Icons.Rounded.Link, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.Link, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("From URL", color = OnForestGreenContainer, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                Text("From URL", color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                             }
                         }
 
@@ -627,7 +645,7 @@ fun ProfileDetailScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("profile_fetch_full_pdf_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = TurfEmerald)
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                             ) {
                                 if (isFetchingPdf) {
                                     CircularProgressIndicator(
@@ -636,7 +654,7 @@ fun ProfileDetailScreen(
                                         color = MaterialTheme.colorScheme.onPrimary
                                     )
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Saving…", maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                    Text("Savingâ€¦", maxLines = 1, style = MaterialTheme.typography.labelMedium)
                                 } else {
                                     Icon(Icons.Rounded.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -650,11 +668,11 @@ fun ProfileDetailScreen(
                                     .heightIn(min = 48.dp)
                                     .testTag("profile_generate_pdf_button"),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, SageBorder)
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
-                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = ForestGreen, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Parts Sheet", color = OnForestGreenContainer, maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                Text("Parts Sheet", color = MaterialTheme.colorScheme.onPrimaryContainer, maxLines = 1, style = MaterialTheme.typography.labelMedium)
                             }
                         }
 
@@ -667,7 +685,7 @@ fun ProfileDetailScreen(
                                 is ManualFetchOutcome.DownloadedOfficialPdf ->
                                     "Official manufacturer PDF downloaded (${status.pdf.pageCount} pg)."
                                 is ManualFetchOutcome.GeneratedFullOfflinePdf ->
-                                    "Saved ${status.pdf.pageCount}-page AI Breakdown (${status.partCount} parts across ${status.sectionCount} assemblies — not a factory PDF). ${status.fallbackReason}"
+                                    "Saved ${status.pdf.pageCount}-page AI Breakdown (${status.partCount} parts across ${status.sectionCount} assemblies â€” not a factory PDF). ${status.fallbackReason}"
                                 is ManualFetchOutcome.Failed ->
                                     "Fetch failed: ${status.message}"
                             }
@@ -684,7 +702,7 @@ fun ProfileDetailScreen(
                             Surface(
                                 color = bannerBg,
                                 shape = RoundedCornerShape(10.dp),
-                                border = BorderStroke(1.dp, if (isError) AlertRed.copy(alpha = 0.4f) else SageBorder),
+                                border = BorderStroke(1.dp, if (isError) MaterialTheme.colorScheme.error.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth().testTag("profile_pdf_fetch_status")
                             ) {
                                 Column(
@@ -708,13 +726,13 @@ fun ProfileDetailScreen(
                                             text = "Found Online Links (${foundSources.size})",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = ForestGreen
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                         foundSources.take(5).forEachIndexed { idx, src ->
                                             Surface(
                                                 shape = RoundedCornerShape(8.dp),
-                                                color = SoftSageSurface,
-                                                border = BorderStroke(1.dp, SageBorder),
+                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Row(
@@ -730,7 +748,7 @@ fun ProfileDetailScreen(
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                         Text(
-                                                            text = if (src.isDirectPdf) "Direct PDF · ${src.url}" else src.url,
+                                                            text = if (src.isDirectPdf) "Direct PDF Â· ${src.url}" else src.url,
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                             maxLines = 1,
@@ -745,7 +763,7 @@ fun ProfileDetailScreen(
                                                         Icon(
                                                             Icons.Rounded.Download,
                                                             contentDescription = "Try downloading PDF from ${src.title}",
-                                                            tint = ForestGreen
+                                                            tint = MaterialTheme.colorScheme.primary
                                                         )
                                                     }
                                                     IconButton(
@@ -762,7 +780,7 @@ fun ProfileDetailScreen(
                                                         Icon(
                                                             Icons.Rounded.OpenInBrowser,
                                                             contentDescription = "Open ${src.title} in browser",
-                                                            tint = ForestGreen
+                                                            tint = MaterialTheme.colorScheme.primary
                                                         )
                                                     }
                                                 }
@@ -790,8 +808,8 @@ fun ProfileDetailScreen(
                             onClick = { selectedTab = tab },
                             shape = SegmentedButtonDefaults.itemShape(index = idx, count = ProfileTab.entries.size),
                             colors = SegmentedButtonDefaults.colors(
-                                activeContainerColor = ForestGreenContainer,
-                                activeContentColor = OnForestGreenContainer
+                                activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
                             modifier = Modifier.testTag("profile_tab_${tab.name.lowercase()}")
                         ) {
@@ -815,7 +833,7 @@ fun ProfileDetailScreen(
                                 .heightIn(min = 48.dp)
                                 .testTag("profile_ai_search_button"),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
                             Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -835,6 +853,35 @@ fun ProfileDetailScreen(
                     }
                 }
 
+                item {
+                    OutlinedTextField(
+                        value = partSearchQuery,
+                        onValueChange = { partSearchQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("parts_search_input"),
+                        placeholder = { Text("Search parts by name, part #, or supplier") },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        },
+                        trailingIcon = {
+                            if (partSearchQuery.isNotEmpty()) {
+                                IconButton(onClick = { partSearchQuery = "" }) {
+                                    Icon(Icons.Rounded.Clear, contentDescription = "Clear part search")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                        )
+                    )
+                }
+
                 if (partTypes.size > 1) {
                     item {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -844,8 +891,8 @@ fun ProfileDetailScreen(
                                     onClick = { partTypeFilter = null },
                                     label = { Text("All") },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ForestGreenContainer,
-                                        selectedLabelColor = OnForestGreenContainer
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 )
                             }
@@ -855,8 +902,8 @@ fun ProfileDetailScreen(
                                     onClick = { partTypeFilter = if (partTypeFilter == pt) null else pt },
                                     label = { Text(pt) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = ForestGreenContainer,
-                                        selectedLabelColor = OnForestGreenContainer
+                                        selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                     )
                                 )
                             }
@@ -864,17 +911,51 @@ fun ProfileDetailScreen(
                     }
                 }
 
-                items(filteredParts, key = { it.id }) { part ->
-                    PartCard(
-                        part = part,
-                        onCopyOem = {
-                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cm.setPrimaryClip(ClipData.newPlainText("OEM Part Number", part.oemNumber))
-                            onShowMessage("Copied ${part.oemNumber}")
-                        },
-                        onLogPurchase = { purchaseDialogPart = part },
-                        onDelete = { onDeletePart(part.id) }
-                    )
+                if (partSearchQuery.isNotBlank() || partTypeFilter != null) {
+                    item {
+                        Text(
+                            text = "${filteredParts.size} of ${profile.parts.size} parts",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                if (filteredParts.isEmpty()) {
+                    item {
+                        EmptyHistoryCard(
+                            icon = Icons.Rounded.Search,
+                            title = if (partSearchQuery.isBlank()) "No parts match this filter" else "No parts match \"${partSearchQuery.trim()}\"",
+                            subtitle = if (profile.parts.isEmpty()) {
+                                "No parts are listed for this unit yet. Add a part or use AI Part & Price."
+                            } else {
+                                "Try a part name, OEM number, alternate number, or supplier."
+                            }
+                        )
+                    }
+                } else {
+                    items(filteredParts, key = { it.id }) { part ->
+                        PartCard(
+                            part = part,
+                            onCopyOem = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("OEM Part Number", part.oemNumber))
+                                onShowMessage("Copied ${part.oemNumber}")
+                            },
+                            onLogPurchase = { purchaseDialogPart = part },
+                            onBuy = {
+                                buyPartTarget = BuyPartTarget(
+                                    partName = part.name,
+                                    oemNumber = part.oemNumber,
+                                    altNumber = part.altNumber,
+                                    brand = profile.brand,
+                                    model = profile.model,
+                                    supplier = part.supplier
+                                )
+                            },
+                            onDelete = { onDeletePart(part.id) }
+                        )
+                    }
                 }
             }
 
@@ -885,7 +966,7 @@ fun ProfileDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, SageBorder)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
                             modifier = Modifier
@@ -895,7 +976,7 @@ fun ProfileDetailScreen(
                         ) {
                             Column {
                                 Text("TOTAL SPENT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text(formatCurrency(profile.totalPurchaseSpend), style = MonoStyles.UnitBadge, color = ForestGreen)
+                                Text(formatCurrency(profile.totalPurchaseSpend), style = MonoStyles.UnitBadge, color = MaterialTheme.colorScheme.primary)
                             }
                             Column {
                                 Text("ITEMS BOUGHT", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -917,7 +998,7 @@ fun ProfileDetailScreen(
                             .heightIn(min = 48.dp)
                             .testTag("profile_log_purchase_button"),
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                     ) {
                         Icon(Icons.Rounded.ShoppingCart, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -958,7 +1039,7 @@ fun ProfileDetailScreen(
                                 .heightIn(min = 48.dp)
                                 .testTag("profile_log_service_button"),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                         ) {
                             Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -1033,7 +1114,9 @@ fun ProfileDetailScreen(
     if (showAiSheet) {
         AiPartsLookupSheet(
             title = "AI Part Search & Cost Check",
-            equipmentContext = "Unit #${profile.unitNumber} · ${profile.brand} ${profile.model}",
+            equipmentContext = "Unit #${profile.unitNumber} Â· ${profile.brand} ${profile.model}",
+            brand = profile.brand,
+            model = profile.model,
             aiState = aiState,
             saveButtonLabel = "Save to Unit Parts",
             onSearch = onAiSearch,
@@ -1123,7 +1206,7 @@ fun ProfileDetailScreen(
                         value = importUrlInput,
                         onValueChange = { importUrlInput = it },
                         label = { Text("HTTPS PDF or manual page URL") },
-                        placeholder = { Text("https://…/parts-manual.pdf") },
+                        placeholder = { Text("https://â€¦/parts-manual.pdf") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1141,7 +1224,7 @@ fun ProfileDetailScreen(
                         showImportUrlDialog = false
                     },
                     enabled = importUrlInput.trim().startsWith("http", ignoreCase = true),
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                     modifier = Modifier.testTag("profile_pdf_url_confirm_button")
                 ) { Text("Download PDF") }
             },
@@ -1172,7 +1255,7 @@ fun ProfileDetailScreen(
                         meterInput.toDoubleOrNull()?.let { onUpdateMeter(it) }
                         showMeterDialog = false
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) { Text("Update") }
             },
             dismissButton = { TextButton(onClick = { showMeterDialog = false }) { Text("Cancel") } }
@@ -1192,7 +1275,7 @@ fun ProfileDetailScreen(
                                 showStatusDialog = false
                             },
                             shape = RoundedCornerShape(12.dp),
-                            color = if (profile.status == st) ForestGreenContainer else SoftSageSurface,
+                            color = if (profile.status == st) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -1202,7 +1285,7 @@ fun ProfileDetailScreen(
                             ) {
                                 Text(st.label, style = MaterialTheme.typography.titleSmall)
                                 if (profile.status == st) {
-                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = ForestGreen)
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -1212,6 +1295,10 @@ fun ProfileDetailScreen(
             confirmButton = { TextButton(onClick = { showStatusDialog = false }) { Text("Close") } }
         )
     }
+
+    buyPartTarget?.let { target ->
+        PartBuySheet(target = target, onDismiss = { buyPartTarget = null })
+    }
 }
 
 @Composable
@@ -1219,13 +1306,14 @@ private fun PartCard(
     part: ProfilePartItem,
     onCopyOem: () -> Unit,
     onLogPurchase: () -> Unit,
+    onBuy: () -> Unit,
     onDelete: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SageBorder)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -1233,7 +1321,7 @@ private fun PartCard(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(part.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f, fill = false))
                         if (part.isCustomOverride) {
-                            Surface(color = WorkshopAmberContainer, shape = RoundedCornerShape(6.dp)) {
+                            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = RoundedCornerShape(6.dp)) {
                                 Text(
                                     "Custom",
                                     style = MaterialTheme.typography.labelSmall,
@@ -1244,9 +1332,10 @@ private fun PartCard(
                         }
                     }
                     Text(
-                        text = part.oemNumber,
+                        text = "Part #: ${part.oemNumber}",
                         style = MonoStyles.PartNumber,
-                        color = ForestGreen
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
                     )
                     if (part.altNumber.isNotBlank()) {
                         Text(
@@ -1257,37 +1346,49 @@ private fun PartCard(
                     }
                 }
                 IconButton(onClick = onCopyOem) {
-                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy OEM number", tint = ForestGreen)
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy OEM number", tint = MaterialTheme.colorScheme.primary)
                 }
+            }
+
+            Text(
+                text = "Qty x${part.quantity} Â· ${formatCurrency(part.unitCost)} Â· ${part.supplier.ifBlank { part.partType }}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (part.notes.isNotBlank()) {
+                Text(part.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "Qty x${part.quantity} · ${formatCurrency(part.unitCost)} · ${part.supplier.ifBlank { part.partType }}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onLogPurchase, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(Icons.Rounded.ShoppingCart, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Bought")
-                    }
-                    if (part.isCustomOverride) {
-                        IconButton(onClick = onDelete) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete custom part", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
+                if (part.isCustomOverride) {
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete custom part", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-            }
-
-            if (part.notes.isNotBlank()) {
-                Text(part.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = onLogPurchase, modifier = Modifier.heightIn(min = 44.dp)) {
+                    Icon(Icons.Rounded.ShoppingCart, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Bought")
+                }
+                Spacer(Modifier.width(4.dp))
+                Button(
+                    onClick = onBuy,
+                    modifier = Modifier
+                        .heightIn(min = 44.dp)
+                        .testTag("part_buy_button_${part.id}"),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+                ) {
+                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Buy Online")
+                }
             }
         }
     }
@@ -1303,14 +1404,14 @@ private fun PurchaseHistoryCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SageBorder)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(purchase.partName, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "OEM: ${purchase.oemNumber}  ·  ${formatDateShort(purchase.purchaseDate)}",
+                        text = "OEM: ${purchase.oemNumber}  Â·  ${formatDateShort(purchase.purchaseDate)}",
                         style = MonoStyles.Metric,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1318,13 +1419,13 @@ private fun PurchaseHistoryCard(
                 Text(
                     text = formatCurrency(purchase.totalCost),
                     style = MonoStyles.UnitBadge,
-                    color = ForestGreen
+                    color = MaterialTheme.colorScheme.primary
                 )
             }
             Text(
                 text = "Qty x${purchase.quantity} @ ${formatCurrency(purchase.unitCost)}" +
-                    (if (purchase.supplier.isNotBlank()) " · ${purchase.supplier}" else "") +
-                    (if (purchase.invoiceOrPoNumber.isNotBlank()) " · PO ${purchase.invoiceOrPoNumber}" else ""),
+                    (if (purchase.supplier.isNotBlank()) " Â· ${purchase.supplier}" else "") +
+                    (if (purchase.invoiceOrPoNumber.isNotBlank()) " Â· PO ${purchase.invoiceOrPoNumber}" else ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1333,7 +1434,7 @@ private fun PurchaseHistoryCard(
             }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 IconButton(onClick = onEdit) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Edit purchase", tint = ForestGreen)
+                    Icon(Icons.Rounded.Edit, contentDescription = "Edit purchase", tint = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = onDelete) {
                     Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete purchase", tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1350,15 +1451,15 @@ private fun ServiceScheduleCard(
     onDelete: () -> Unit
 ) {
     val barColor = when (schedule.status) {
-        ServiceScheduleStatus.ON_TRACK -> TurfEmerald
-        ServiceScheduleStatus.DUE_SOON -> WorkshopAmber
-        ServiceScheduleStatus.OVERDUE -> AlertRed
+        ServiceScheduleStatus.ON_TRACK -> MaterialTheme.colorScheme.secondary
+        ServiceScheduleStatus.DUE_SOON -> MaterialTheme.colorScheme.tertiary
+        ServiceScheduleStatus.OVERDUE -> MaterialTheme.colorScheme.error
     }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, if (schedule.status == ServiceScheduleStatus.OVERDUE) AlertRed.copy(alpha = 0.45f) else SageBorder)
+        border = BorderStroke(1.dp, if (schedule.status == ServiceScheduleStatus.OVERDUE) MaterialTheme.colorScheme.error.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1379,7 +1480,7 @@ private fun ServiceScheduleCard(
                     .height(7.dp)
                     .clip(RoundedCornerShape(999.dp)),
                 color = barColor,
-                trackColor = SoftSageSurface
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                 val statusDetail = if (schedule.intervalUnit == IntervalUnit.DAYS) {
@@ -1422,25 +1523,25 @@ private fun ServiceLogCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SageBorder)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(log.serviceName, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "${formatDateShort(log.serviceDate)} · ${formatMeter(log.meterReading)} $meterShort" +
-                            if (log.technician.isNotBlank()) " · ${log.technician}" else "",
+                        text = "${formatDateShort(log.serviceDate)} Â· ${formatMeter(log.meterReading)} $meterShort" +
+                            if (log.technician.isNotBlank()) " Â· ${log.technician}" else "",
                         style = MonoStyles.Metric,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (log.laborAndPartsCost > 0) {
-                    Text(formatCurrency(log.laborAndPartsCost), style = MonoStyles.Metric, color = ForestGreen)
+                    Text(formatCurrency(log.laborAndPartsCost), style = MonoStyles.Metric, color = MaterialTheme.colorScheme.primary)
                 }
             }
             if (log.partsUsedSummary.isNotBlank()) {
-                Text("Parts: ${log.partsUsedSummary}", style = MaterialTheme.typography.bodySmall, color = ForestGreen)
+                Text("Parts: ${log.partsUsedSummary}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             if (log.notes.isNotBlank()) {
                 Text(log.notes, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1464,7 +1565,7 @@ private fun EmptyHistoryCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SageBorder)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(24.dp),

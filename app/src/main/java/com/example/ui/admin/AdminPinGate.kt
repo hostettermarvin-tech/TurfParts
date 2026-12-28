@@ -73,7 +73,7 @@ fun AdminPinGate(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Surface(
-                color = ForestGreenContainer,
+                color = MaterialTheme.colorScheme.primaryContainer,
                 shape = CircleShape,
                 modifier = Modifier.size(64.dp)
             ) {
@@ -81,14 +81,14 @@ fun AdminPinGate(
                     Icon(
                         Icons.Rounded.Lock,
                         contentDescription = null,
-                        tint = ForestGreen,
+                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(30.dp)
                     )
                 }
             }
 
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Admin Setup", style = MaterialTheme.typography.headlineMedium, color = ForestGreen)
+                Text("Admin Setup", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
                 Text(
                     "Enter admin PIN to manage rules, PDFs & generator",
                     style = MaterialTheme.typography.bodySmall,
@@ -98,13 +98,13 @@ fun AdminPinGate(
 
             if (isDefaultPin) {
                 Surface(
-                    color = ForestGreenContainer,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(999.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.label_default_pin_hint),
                         style = MaterialTheme.typography.labelSmall,
-                        color = OnForestGreenContainer,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -120,9 +120,9 @@ fun AdminPinGate(
                             .clip(CircleShape)
                             .background(
                                 when {
-                                    pinError != null -> AlertRed
-                                    filled -> ForestGreen
-                                    else -> SageBorder
+                                    pinError != null -> MaterialTheme.colorScheme.error
+                                    filled -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.outlineVariant
                                 }
                             )
                     )
@@ -133,7 +133,7 @@ fun AdminPinGate(
                 Text(
                     text = pinError,
                     style = MaterialTheme.typography.labelMedium,
-                    color = AlertRed
+                    color = MaterialTheme.colorScheme.error
                 )
             } else {
                 Spacer(modifier = Modifier.height(16.dp))
@@ -166,7 +166,7 @@ fun AdminPinGate(
                                     .testTag("admin_pin_digit_$digit"),
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, SageBorder)
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(digit, style = MonoStyles.KeypadDigit)
@@ -188,8 +188,8 @@ fun AdminPinGate(
                             .weight(1f)
                             .height(60.dp),
                         shape = RoundedCornerShape(16.dp),
-                        color = SoftSageSurface,
-                        border = BorderStroke(1.dp, SageBorder)
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text("CLR", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -214,7 +214,7 @@ fun AdminPinGate(
                             .testTag("admin_pin_digit_0"),
                         shape = RoundedCornerShape(16.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, SageBorder)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text("0", style = MonoStyles.KeypadDigit)
@@ -229,8 +229,8 @@ fun AdminPinGate(
                             .weight(1f)
                             .height(60.dp),
                         shape = RoundedCornerShape(16.dp),
-                        color = SoftSageSurface,
-                        border = BorderStroke(1.dp, SageBorder)
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Backspace")

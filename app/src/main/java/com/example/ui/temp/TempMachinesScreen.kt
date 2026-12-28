@@ -112,7 +112,7 @@ fun TempMachinesScreen(
                     viewModel.refreshSuggestedUnit()
                     showAddDialog = true
                 },
-                containerColor = ForestGreen,
+                containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("add_temp_machine_fab")
             ) {
@@ -135,7 +135,7 @@ fun TempMachinesScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Rentals, winter servicing, and side jobs — no Admin PIN needed.",
+                        text = "Rentals, winter servicing, and side jobs â€” no Admin PIN needed.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -145,9 +145,9 @@ fun TempMachinesScreen(
             if (state.isFetchingPdf || state.statusBanner != null) {
                 item {
                     Surface(
-                        color = ForestGreenContainer,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.25f)),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -159,20 +159,20 @@ fun TempMachinesScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = ForestGreen
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             } else {
                                 Icon(
                                     Icons.Rounded.PictureAsPdf,
                                     contentDescription = null,
-                                    tint = ForestGreen,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
                             Text(
                                 text = state.statusBanner.orEmpty(),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = OnForestGreenContainer,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.weight(1f)
                             )
                             if (!state.isFetchingPdf) {
@@ -182,7 +182,7 @@ fun TempMachinesScreen(
                                     Icon(
                                         Icons.Rounded.Close,
                                         contentDescription = "Dismiss message",
-                                        tint = OnForestGreenContainer,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -204,8 +204,8 @@ fun TempMachinesScreen(
                         onClick = { viewModel.selectPurpose(null) },
                         label = { Text("All (${state.allTempCount})") },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ForestGreenContainer,
-                            selectedLabelColor = OnForestGreenContainer
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                         ),
                         modifier = Modifier.testTag("temp_filter_all")
                     )
@@ -222,8 +222,8 @@ fun TempMachinesScreen(
                                 )
                             },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = ForestGreenContainer,
-                                selectedLabelColor = OnForestGreenContainer
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                             ),
                             modifier = Modifier.testTag("temp_filter_${purpose.name.lowercase()}")
                         )
@@ -248,7 +248,7 @@ fun TempMachinesScreen(
                             Icon(
                                 Icons.Rounded.Handyman,
                                 contentDescription = null,
-                                tint = ForestGreen,
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(40.dp)
                             )
                             Text(
@@ -265,7 +265,7 @@ fun TempMachinesScreen(
                                     viewModel.refreshSuggestedUnit()
                                     showAddDialog = true
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.testTag("temp_empty_add_button")
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -361,13 +361,13 @@ private fun TempMachineCard(
 ) {
     val purpose = TempPurpose.fromStored(profile.tempPurpose)
     val badgeBg = when (purpose) {
-        TempPurpose.WINTER_SERVICE -> ForestGreenContainer
-        TempPurpose.RENTAL -> WorkshopAmberContainer
+        TempPurpose.WINTER_SERVICE -> MaterialTheme.colorScheme.primaryContainer
+        TempPurpose.RENTAL -> MaterialTheme.colorScheme.tertiaryContainer
         else -> MaterialTheme.colorScheme.secondaryContainer
     }
     val badgeFg = when (purpose) {
-        TempPurpose.WINTER_SERVICE -> OnForestGreenContainer
-        TempPurpose.RENTAL -> OnWorkshopAmberContainer
+        TempPurpose.WINTER_SERVICE -> MaterialTheme.colorScheme.onPrimaryContainer
+        TempPurpose.RENTAL -> MaterialTheme.colorScheme.onTertiaryContainer
         else -> MaterialTheme.colorScheme.onSecondaryContainer
     }
 
@@ -404,7 +404,7 @@ private fun TempMachineCard(
                         Text(
                             text = "#${profile.unitNumber}",
                             style = MonoStyles.UnitBadge,
-                            color = ForestGreen
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Surface(color = badgeBg, shape = RoundedCornerShape(999.dp)) {
                             Row(
@@ -436,7 +436,7 @@ private fun TempMachineCard(
                     val metaText = buildString {
                         if (profile.tempOwnerOrVendor.isNotBlank()) append(profile.tempOwnerOrVendor)
                         if (profile.currentMeterReading > 0) {
-                            if (isNotEmpty()) append(" · ")
+                            if (isNotEmpty()) append(" Â· ")
                             append("${formatMeter(profile.currentMeterReading)} ${profile.meterUnit.shortLabel}")
                         }
                     }.ifBlank { profile.categoryName }
@@ -512,7 +512,7 @@ private fun TempMachineCard(
                         Icon(
                             Icons.Rounded.ArrowUpward,
                             contentDescription = "Promote to permanent Fleet",
-                            tint = TurfEmerald
+                            tint = MaterialTheme.colorScheme.secondary
                         )
                     }
                     IconButton(
@@ -591,7 +591,7 @@ private fun AddTempMachineDialog(
         if (clean.length < 4 || isDecoding) return
         isDecoding = true
         decodeError = null
-        decodeStatus = "Looking up serial / VIN details…"
+        decodeStatus = "Looking up serial / VIN detailsâ€¦"
         onDecodeSerial(clean, brand.trim(), model.trim()) { res ->
             isDecoding = false
             res.onSuccess { decoded ->
@@ -613,7 +613,7 @@ private fun AddTempMachineDialog(
                 decodeStatus = buildString {
                     append("${decoded.sourceLabel} (${decoded.confidence})")
                     if (decoded.duplicateUnitNumber != null) {
-                        append(" · Already on Unit #${decoded.duplicateUnitNumber}")
+                        append(" Â· Already on Unit #${decoded.duplicateUnitNumber}")
                     }
                     if (decoded.notes.isNotBlank()) append("\n${decoded.notes}")
                 }
@@ -686,7 +686,7 @@ private fun AddTempMachineDialog(
                     Button(
                         onClick = { triggerDecode() },
                         enabled = !isDecoding && serial.trim().length >= 4,
-                        colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                         modifier = Modifier
@@ -707,14 +707,14 @@ private fun AddTempMachineDialog(
 
                 if (decodeStatus != null || decodeError != null) {
                     Surface(
-                        color = if (decodeError != null) MaterialTheme.colorScheme.errorContainer else ForestGreenContainer.copy(alpha = 0.7f),
+                        color = if (decodeError != null) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = decodeError ?: decodeStatus.orEmpty(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (decodeError != null) MaterialTheme.colorScheme.onErrorContainer else OnForestGreenContainer,
+                            color = if (decodeError != null) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
@@ -791,7 +791,7 @@ private fun AddTempMachineDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("Auto-filled specs", style = MaterialTheme.typography.labelSmall, color = ForestGreen, fontWeight = FontWeight.Bold)
+                            Text("Auto-filled specs", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                             if (engineSpec.isNotBlank()) Text("Engine: $engineSpec", style = MaterialTheme.typography.bodySmall)
                             if (oilSpec.isNotBlank()) Text("Oil: $oilSpec", style = MaterialTheme.typography.bodySmall)
                             if (fuelSpec.isNotBlank()) Text("Fuel: $fuelSpec", style = MaterialTheme.typography.bodySmall)
@@ -835,7 +835,7 @@ private fun AddTempMachineDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Surface(
-                    color = ForestGreenContainer.copy(alpha = 0.65f),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -848,12 +848,12 @@ private fun AddTempMachineDialog(
                             Text(
                                 text = "Auto-fetch full parts PDF",
                                 style = MaterialTheme.typography.labelLarge,
-                                color = OnForestGreenContainer
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
                                 text = "Searches web for official PDF or compiles offline breakdown.",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = OnForestGreenContainer.copy(alpha = 0.85f)
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                             )
                         }
                         Spacer(Modifier.width(8.dp))
@@ -889,7 +889,7 @@ private fun AddTempMachineDialog(
                     )
                 },
                 enabled = !isBusy && unit.isNotBlank() && brand.isNotBlank() && model.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen),
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                 modifier = Modifier.testTag("confirm_add_temp_button")
             ) {
                 if (isBusy) {

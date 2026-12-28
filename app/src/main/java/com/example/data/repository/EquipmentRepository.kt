@@ -280,6 +280,12 @@ class EquipmentRepository(
         ids.associateWith { id -> "${partsText[id].orEmpty()} ${pdfText[id].orEmpty()}".lowercase() }
     }
 
+    // profileId -> parts, used to show the matching part number in Fleet search results
+    val profilePartsByProfileFlow: Flow<Map<Long, List<ProfilePartItem>>> =
+        dataSource.observeAllProfileParts().map { parts ->
+            parts.groupBy { it.profileId }.mapValues { (_, list) -> list.map { it.toDomain() } }
+        }
+
     fun observeProfileDetail(profileId: Long): Flow<EquipmentProfileDetail?> = combine(
         dataSource.observeProfileById(profileId),
         dataSource.observeCategories(),

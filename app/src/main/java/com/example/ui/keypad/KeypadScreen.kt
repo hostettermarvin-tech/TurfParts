@@ -32,12 +32,15 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -78,6 +81,8 @@ fun KeypadScreen(
     onOpenPdf: (EquipmentProfileSummary) -> Unit,
     onBrowseFleet: () -> Unit,
     onGoToAdmin: () -> Unit,
+    darkMode: Boolean = false,
+    onToggleDarkMode: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -101,11 +106,11 @@ fun KeypadScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = stringResource(R.string.app_name),
                         style = MaterialTheme.typography.headlineMedium,
-                        color = ForestGreen
+                        color = MaterialTheme.colorScheme.primary
                     )
                     Text(
                         text = "Enter equipment unit # for parts & PDF",
@@ -113,17 +118,32 @@ fun KeypadScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Surface(
-                    color = ForestGreenContainer,
-                    shape = RoundedCornerShape(999.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text(
-                        text = "${state.totalUnits} Units Offline",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = OnForestGreenContainer,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "${state.totalUnits} Units Offline",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onToggleDarkMode,
+                        modifier = Modifier.testTag("keypad_theme_toggle")
+                    ) {
+                        Icon(
+                            imageVector = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (darkMode) "Switch to light mode" else "Switch to dark mode",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
@@ -134,7 +154,7 @@ fun KeypadScreen(
                 shape = RoundedCornerShape(22.dp),
                 border = BorderStroke(
                     width = if (state.lookupMatch is KeypadLookupMatch.ExactMatch) 2.dp else 1.dp,
-                    color = if (state.lookupMatch is KeypadLookupMatch.ExactMatch) ForestGreen else SageBorder
+                    color = if (state.lookupMatch is KeypadLookupMatch.ExactMatch) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                 ),
                 tonalElevation = 1.dp
             ) {
@@ -157,7 +177,7 @@ fun KeypadScreen(
                         )
                         if (state.enteredNumber.isNotEmpty()) {
                             Surface(
-                                color = SoftSageSurface,
+                                color = MaterialTheme.colorScheme.surfaceVariant,
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.clickable {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -180,7 +200,7 @@ fun KeypadScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(SoftSageSurface)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -190,7 +210,7 @@ fun KeypadScreen(
                                 style = MonoStyles.KeypadReadout,
                                 color = if (state.enteredNumber.isEmpty())
                                     MaterialTheme.colorScheme.outline
-                                else ForestGreen
+                                else MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
@@ -255,7 +275,7 @@ fun KeypadScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
-                                                    text = "${unit.categoryName} · ${unit.partCount} parts",
+                                                    text = "${unit.categoryName} Â· ${unit.partCount} parts",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -277,11 +297,11 @@ fun KeypadScreen(
                                         if (unit.isTemporary) {
                                             val purpose = com.example.data.model.TempPurpose.fromStored(unit.tempPurpose)
                                             Surface(
-                                                color = WorkshopAmberContainer,
+                                                color = MaterialTheme.colorScheme.tertiaryContainer,
                                                 shape = RoundedCornerShape(999.dp)
                                             ) {
                                                 Text(
-                                                    text = "Temp · ${purpose.label}",
+                                                    text = "Temp Â· ${purpose.label}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                                     fontWeight = FontWeight.SemiBold,
@@ -309,16 +329,16 @@ fun KeypadScreen(
                                                     .heightIn(min = 48.dp)
                                                     .testTag("keypad_open_pdf_button"),
                                                 shape = RoundedCornerShape(14.dp),
-                                                border = BorderStroke(1.5.dp, ForestGreen)
+                                                border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
                                             ) {
                                                 Icon(
                                                     Icons.Rounded.PictureAsPdf,
                                                     contentDescription = null,
-                                                    tint = ForestGreen,
+                                                    tint = MaterialTheme.colorScheme.primary,
                                                     modifier = Modifier.size(18.dp)
                                                 )
                                                 Spacer(modifier = Modifier.width(6.dp))
-                                                Text("Open PDF", color = ForestGreen)
+                                                Text("Open PDF", color = MaterialTheme.colorScheme.primary)
                                             }
                                         }
                                         Button(
@@ -328,7 +348,7 @@ fun KeypadScreen(
                                                 .heightIn(min = 48.dp)
                                                 .testTag("keypad_open_profile_button"),
                                             shape = RoundedCornerShape(14.dp),
-                                            colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                                         ) {
                                             Text("Profile")
                                             Spacer(modifier = Modifier.width(6.dp))
@@ -356,7 +376,7 @@ fun KeypadScreen(
                                         match.matches.forEach { p ->
                                             Surface(
                                                 onClick = { onSelectUnit(p.unitNumber) },
-                                                color = ForestGreenContainer,
+                                                color = MaterialTheme.colorScheme.primaryContainer,
                                                 shape = RoundedCornerShape(12.dp),
                                                 modifier = Modifier.heightIn(min = 48.dp)
                                             ) {
@@ -367,12 +387,12 @@ fun KeypadScreen(
                                                     Text(
                                                         text = "#${p.unitNumber}",
                                                         style = MonoStyles.Metric,
-                                                        color = ForestGreen
+                                                        color = MaterialTheme.colorScheme.primary
                                                     )
                                                     Text(
                                                         text = p.brand,
                                                         style = MaterialTheme.typography.labelSmall,
-                                                        color = OnForestGreenContainer
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer
                                                     )
                                                 }
                                             }
@@ -414,7 +434,7 @@ fun KeypadScreen(
                                             modifier = Modifier.heightIn(min = 48.dp),
                                             shape = RoundedCornerShape(12.dp),
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = WorkshopAmberContainer,
+                                                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                                                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                                             )
                                         ) {
@@ -449,11 +469,11 @@ fun KeypadScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onSelectUnit(profile.unitNumber)
                                 },
-                                color = if (state.enteredNumber == profile.unitNumber) ForestGreen else MaterialTheme.colorScheme.surface,
+                                color = if (state.enteredNumber == profile.unitNumber) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(
                                     1.dp,
-                                    if (state.enteredNumber == profile.unitNumber) ForestGreen else SageBorder
+                                    if (state.enteredNumber == profile.unitNumber) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
                                 ),
                                 modifier = Modifier.heightIn(min = 48.dp)
                             ) {
@@ -467,7 +487,7 @@ fun KeypadScreen(
                                         style = MonoStyles.Metric,
                                         color = if (state.enteredNumber == profile.unitNumber)
                                             MaterialTheme.colorScheme.onPrimary
-                                        else ForestGreen
+                                        else MaterialTheme.colorScheme.primary
                                     )
                                     Text(
                                         text = profile.brand,
@@ -524,8 +544,8 @@ fun KeypadScreen(
                             .height(62.dp)
                             .testTag("keypad_clear_button"),
                         shape = RoundedCornerShape(16.dp),
-                        color = SoftSageSurface,
-                        border = BorderStroke(1.dp, SageBorder)
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
@@ -557,8 +577,8 @@ fun KeypadScreen(
                             .height(62.dp)
                             .testTag("keypad_backspace_button"),
                         shape = RoundedCornerShape(16.dp),
-                        color = SoftSageSurface,
-                        border = BorderStroke(1.dp, SageBorder)
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
@@ -586,7 +606,7 @@ private fun KeypadKey(
         modifier = modifier.height(62.dp),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SageBorder),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         tonalElevation = 1.dp
     ) {
         Box(contentAlignment = Alignment.Center) {

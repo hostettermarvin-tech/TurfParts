@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Inventory2
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -29,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -43,10 +45,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ai.AiLookupState
 import com.example.data.ai.AiPartSuggestion
+import com.example.data.parts.BuyPartTarget
 import com.example.ui.components.formatCurrency
+import com.example.ui.parts.PartBuySheet
 import com.example.ui.theme.AlertRedContainer
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.ForestGreenContainer
@@ -67,10 +72,13 @@ fun AiPartsLookupSheet(
     saveButtonLabel: String,
     onSearch: (String) -> Unit,
     onSaveSuggestion: (AiPartSuggestion) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    brand: String = "",
+    model: String = ""
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
+    var buyTarget by remember { mutableStateOf<BuyPartTarget?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -96,13 +104,13 @@ fun AiPartsLookupSheet(
                     modifier = Modifier.weight(1f)
                 ) {
                     Surface(
-                        color = ForestGreenContainer,
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         shape = RoundedCornerShape(10.dp)
                     ) {
                         Icon(
                             Icons.Rounded.AutoAwesome,
                             contentDescription = null,
-                            tint = ForestGreen,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .padding(7.dp)
                                 .size(20.dp)
@@ -123,12 +131,12 @@ fun AiPartsLookupSheet(
             }
 
             Surface(
-                color = SoftSageSurface,
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, SageBorder)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Text(
-                    text = "Powered by Gemini via Firebase AI Logic (no API key required). Cost & availability are estimates — verify live dealer stock before ordering.",
+                    text = "Powered by Gemini via Firebase AI Logic (no API key required). Cost & availability are estimates â€” verify live dealer stock before ordering.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(10.dp)
@@ -152,7 +160,7 @@ fun AiPartsLookupSheet(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        focusedBorderColor = ForestGreen
+                        focusedBorderColor = MaterialTheme.colorScheme.primary
                     )
                 )
                 Button(
@@ -162,7 +170,7 @@ fun AiPartsLookupSheet(
                         .heightIn(min = 52.dp)
                         .testTag("ai_parts_search_button"),
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                 ) {
                     Icon(Icons.Rounded.Search, contentDescription = "Search parts")
                 }
@@ -173,7 +181,7 @@ fun AiPartsLookupSheet(
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, SageBorder),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -194,7 +202,7 @@ fun AiPartsLookupSheet(
                     Surface(
                         color = MaterialTheme.colorScheme.surface,
                         shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, SageBorder),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -203,12 +211,12 @@ fun AiPartsLookupSheet(
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             CircularProgressIndicator(
-                                color = ForestGreen,
+                                color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(24.dp),
                                 strokeWidth = 2.5.dp
                             )
                             Column {
-                                Text("Searching parts & estimates…", style = MaterialTheme.typography.titleSmall)
+                                Text("Searching parts & estimatesâ€¦", style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     "Checking OEM cross-references and commercial pricing.",
                                     style = MaterialTheme.typography.bodySmall,
@@ -221,7 +229,7 @@ fun AiPartsLookupSheet(
 
                 is AiLookupState.Error -> {
                     Surface(
-                        color = AlertRedContainer,
+                        color = MaterialTheme.colorScheme.errorContainer,
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -230,11 +238,11 @@ fun AiPartsLookupSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = OnAlertRedContainer)
+                            Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
                             Text(
                                 text = aiState.message,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = OnAlertRedContainer
+                                color = MaterialTheme.colorScheme.onErrorContainer
                             )
                         }
                     }
@@ -252,20 +260,30 @@ fun AiPartsLookupSheet(
                         AiSuggestionCard(
                             item = item,
                             saveLabel = saveButtonLabel,
+                            onBuy = {
+                                buyTarget = BuyPartTarget(
+                                    partName = item.partName,
+                                    oemNumber = item.oemNumber,
+                                    altNumber = item.altNumber,
+                                    brand = brand,
+                                    model = model,
+                                    supplier = item.recommendedSuppliers.firstOrNull().orEmpty()
+                                )
+                            },
                             onSave = { onSaveSuggestion(item) }
                         )
                     }
 
                     if (result.marketTip.isNotBlank()) {
                         Surface(
-                            color = ForestGreenContainer,
+                            color = MaterialTheme.colorScheme.primaryContainer,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
                                 text = "Shop Tip: ${result.marketTip}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = OnForestGreenContainer,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.padding(12.dp)
                             )
                         }
@@ -274,12 +292,17 @@ fun AiPartsLookupSheet(
             }
         }
     }
+
+    buyTarget?.let { target ->
+        PartBuySheet(target = target, onDismiss = { buyTarget = null })
+    }
 }
 
 @Composable
 private fun AiSuggestionCard(
     item: AiPartSuggestion,
     saveLabel: String,
+    onBuy: () -> Unit,
     onSave: () -> Unit
 ) {
     val isWideStock = item.availabilityStatus.contains("Widely", ignoreCase = true)
@@ -287,7 +310,7 @@ private fun AiSuggestionCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, SageBorder)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -301,14 +324,15 @@ private fun AiSuggestionCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(item.partName, style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "OEM: ${item.oemNumber}" +
-                            if (item.altNumber.isNotBlank()) "  ·  Alt: ${item.altNumber}" else "",
+                        text = "Part #: ${item.oemNumber}" +
+                            if (item.altNumber.isNotBlank()) "  Â·  Alt: ${item.altNumber}" else "",
                         style = MonoStyles.PartNumber,
-                        color = ForestGreen
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
                     )
                 }
                 Surface(
-                    color = SoftSageSurface,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
@@ -326,18 +350,18 @@ private fun AiSuggestionCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
-                    color = ForestGreenContainer,
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "Est. ${formatCurrency(item.estimatedLowUsd)}–${formatCurrency(item.estimatedHighUsd)}",
+                        text = "Est. ${formatCurrency(item.estimatedLowUsd)}â€“${formatCurrency(item.estimatedHighUsd)}",
                         style = MonoStyles.Metric,
-                        color = OnForestGreenContainer,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
                 Surface(
-                    color = if (isWideStock) ForestGreenContainer else WorkshopAmberContainer,
+                    color = if (isWideStock) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Row(
@@ -348,13 +372,13 @@ private fun AiSuggestionCard(
                         Icon(
                             Icons.Rounded.Inventory2,
                             contentDescription = null,
-                            tint = if (isWideStock) OnForestGreenContainer else OnWorkshopAmberContainer,
+                            tint = if (isWideStock) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
                             text = item.availabilityStatus,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (isWideStock) OnForestGreenContainer else OnWorkshopAmberContainer,
+                            color = if (isWideStock) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onTertiaryContainer,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -383,17 +407,36 @@ private fun AiSuggestionCard(
                 )
             }
 
-            Button(
-                onClick = onSave,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(6.dp))
-                Text(saveLabel)
+                OutlinedButton(
+                    onClick = onBuy,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("ai_part_buy_button"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Buy Online", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Button(
+                    onClick = onSave,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(saveLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
     }

@@ -84,7 +84,7 @@ fun CatalogPartDialog(
             Button(
                 onClick = { onSave(initial?.id ?: 0L, oem, alt, name, type, supplier, cost.toDoubleOrNull() ?: 0.0, notes) },
                 enabled = oem.isNotBlank() && name.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -172,7 +172,7 @@ fun RuleTemplateDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MeterUnit.entries.forEach { mu ->
                         TextButton(onClick = { meterUnit = mu }) {
-                            Text(if (meterUnit == mu) "● ${mu.label}" else "○ ${mu.label}", color = ForestGreen)
+                            Text(if (meterUnit == mu) "â— ${mu.label}" else "â—‹ ${mu.label}", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -194,7 +194,7 @@ fun RuleTemplateDialog(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(p.name, style = MaterialTheme.typography.bodySmall)
-                            Text(p.oemNumber, style = MaterialTheme.typography.labelSmall, color = ForestGreen)
+                            Text(p.oemNumber, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -229,7 +229,7 @@ fun RuleTemplateDialog(
                     )
                 },
                 enabled = selectedCategory != null && brand.isNotBlank() && model.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text("Save Rule") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
@@ -251,7 +251,7 @@ fun ChangePinDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = current, onValueChange = { current = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Current PIN") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = newPin, onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("New PIN (4–6 digits)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = newPin, onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("New PIN (4â€“6 digits)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = confirm, onValueChange = { confirm = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Confirm New PIN") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },
@@ -259,7 +259,7 @@ fun ChangePinDialog(
             Button(
                 onClick = { onChangePin(current, newPin) },
                 enabled = current.length >= 4 && newPin.length in 4..6 && newPin == confirm,
-                colors = ButtonDefaults.buttonColors(containerColor = ForestGreen)
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
             ) { Text("Update PIN") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }

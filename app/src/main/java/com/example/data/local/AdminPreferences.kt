@@ -28,6 +28,7 @@ class AdminPreferences(private val context: Context) {
         val RECENT_UNITS = stringPreferencesKey("recent_units")
         val HAS_SEEDED = booleanPreferencesKey("has_seeded_v1")
         val HAS_SEEDED_TEMP_V2 = booleanPreferencesKey("has_seeded_temp_v2")
+        val DARK_MODE = booleanPreferencesKey("dark_mode")
 
         // Reserved for v2 self-hosted company server integration
         val STORAGE_MODE = stringPreferencesKey("storage_mode")
@@ -53,6 +54,16 @@ class AdminPreferences(private val context: Context) {
 
     val hasSeededTempV2Flow: Flow<Boolean> = context.adminDataStore.data.map { prefs ->
         prefs[Keys.HAS_SEEDED_TEMP_V2] ?: false
+    }
+
+    val darkModeFlow: Flow<Boolean> = context.adminDataStore.data.map { prefs ->
+        prefs[Keys.DARK_MODE] ?: false
+    }
+
+    suspend fun setDarkMode(enabled: Boolean) {
+        context.adminDataStore.edit { editable ->
+            editable[Keys.DARK_MODE] = enabled
+        }
     }
 
     suspend fun ensureInitialized() {

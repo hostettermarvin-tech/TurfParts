@@ -111,8 +111,8 @@ fun CategoryAvatar(
     brand: String = "",
     model: String = "",
     categoryName: String = "",
-    containerColor: Color = ForestGreenContainer,
-    contentColor: Color = ForestGreen
+    containerColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    contentColor: Color = MaterialTheme.colorScheme.primary
 ) {
     val drawableRes = equipmentIconRes(
         iconKey = iconKey,
@@ -148,8 +148,8 @@ fun CategoryAvatar(
 @Composable
 fun StatusPill(status: EquipmentStatus, modifier: Modifier = Modifier) {
     val (bg, fg, dot) = when (status) {
-        EquipmentStatus.ACTIVE -> Triple(ForestGreenContainer, OnForestGreenContainer, TurfEmerald)
-        EquipmentStatus.IN_SHOP -> Triple(WorkshopAmberContainer, OnWorkshopAmberContainer, WorkshopAmber)
+        EquipmentStatus.ACTIVE -> Triple(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, MaterialTheme.colorScheme.secondary)
+        EquipmentStatus.IN_SHOP -> Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, MaterialTheme.colorScheme.tertiary)
         EquipmentStatus.RETIRED -> Triple(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Surface(
@@ -185,9 +185,9 @@ fun ServiceAlertBadge(
     modifier: Modifier = Modifier
 ) {
     val (bg, fg, icon) = when (status) {
-        ServiceScheduleStatus.ON_TRACK -> Triple(ForestGreenContainer, OnForestGreenContainer, Icons.Rounded.Verified)
-        ServiceScheduleStatus.DUE_SOON -> Triple(WorkshopAmberContainer, OnWorkshopAmberContainer, Icons.Rounded.Schedule)
-        ServiceScheduleStatus.OVERDUE -> Triple(AlertRedContainer, OnAlertRedContainer, Icons.Rounded.WarningAmber)
+        ServiceScheduleStatus.ON_TRACK -> Triple(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, Icons.Rounded.Verified)
+        ServiceScheduleStatus.DUE_SOON -> Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, Icons.Rounded.Schedule)
+        ServiceScheduleStatus.OVERDUE -> Triple(MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer, Icons.Rounded.WarningAmber)
     }
     Surface(
         modifier = modifier,
@@ -229,14 +229,14 @@ fun PdfReadyChip(
             Icon(
                 imageVector = Icons.Rounded.PictureAsPdf,
                 contentDescription = null,
-                tint = ForestGreen,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(14.dp)
             )
             Spacer(modifier = Modifier.width(5.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = OnForestGreenContainer,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 fontWeight = FontWeight.SemiBold
             )
         }
@@ -245,17 +245,17 @@ fun PdfReadyChip(
         Surface(
             onClick = onClick,
             modifier = modifier,
-            color = ForestGreenContainer,
+            color = MaterialTheme.colorScheme.primaryContainer,
             shape = RoundedCornerShape(999.dp),
-            border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.22f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
             content = content
         )
     } else {
         Surface(
             modifier = modifier,
-            color = ForestGreenContainer,
+            color = MaterialTheme.colorScheme.primaryContainer,
             shape = RoundedCornerShape(999.dp),
-            border = BorderStroke(1.dp, ForestGreen.copy(alpha = 0.22f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
             content = content
         )
     }

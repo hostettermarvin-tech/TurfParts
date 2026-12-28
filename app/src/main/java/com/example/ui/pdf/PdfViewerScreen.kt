@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.model.PdfDocumentInfo
 import com.example.ui.components.formatFileSize
+import com.example.ui.theme.DarkForestPrimary
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.ForestGreenContainer
 import com.example.ui.theme.MonoStyles
@@ -196,7 +197,7 @@ fun PdfViewerScreen(
 
             if (state.isLoading) {
                 CircularProgressIndicator(
-                    color = ForestGreenContainer,
+                    color = DarkForestPrimary,
                     modifier = Modifier.size(36.dp)
                 )
             }
@@ -237,9 +238,9 @@ fun PdfViewerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         val meta = buildString {
-                            if (state.unitLabel.isNotBlank()) append("${state.unitLabel} · ")
+                            if (state.unitLabel.isNotBlank()) append("${state.unitLabel} Â· ")
                             append("Offline Ready")
-                            state.activeDocument?.let { append(" · ${formatFileSize(it.fileSizeBytes)}") }
+                            state.activeDocument?.let { append(" Â· ${formatFileSize(it.fileSizeBytes)}") }
                         }
                         Text(
                             text = meta,
@@ -268,7 +269,7 @@ fun PdfViewerScreen(
                     IconButton(onClick = {
                         onBuildExternalIntent()?.let { intent ->
                             runCatching { context.startActivity(intent) }
-                                .onFailure { onShowMessage("No external PDF app installed — use built-in viewer.") }
+                                .onFailure { onShowMessage("No external PDF app installed â€” use built-in viewer.") }
                         }
                     }) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open Externally", tint = Color.White)
@@ -351,7 +352,7 @@ fun PdfViewerScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (state.pageCount > 0) "Page ${state.currentPage + 1} / ${state.pageCount}" else "—",
+                                text = if (state.pageCount > 0) "Page ${state.currentPage + 1} / ${state.pageCount}" else "â€”",
                                 style = MonoStyles.Metric,
                                 color = Color.White
                             )
@@ -463,14 +464,14 @@ fun PdfViewerScreen(
                                     )
                                 } else {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Text("${idx + 1}", style = MonoStyles.UnitBadge, color = ForestGreen)
+                                        Text("${idx + 1}", style = MonoStyles.UnitBadge, color = DarkForestPrimary)
                                     }
                                 }
                             }
                             Text(
                                 text = "Pg ${idx + 1}",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isCurrent) ForestGreenContainer else Color(0xFFB5C7BA),
+                                color = if (isCurrent) DarkForestPrimary else Color(0xFFB5C7BA),
                                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
                             )
                         }
@@ -521,9 +522,9 @@ fun PdfViewerScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(part.name, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        text = "OEM: ${part.oemNumber}  ·  Qty x${part.quantity}",
+                                        text = "OEM: ${part.oemNumber}  Â·  Qty x${part.quantity}",
                                         style = MonoStyles.Metric,
-                                        color = ForestGreen
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 IconButton(onClick = {
@@ -531,7 +532,7 @@ fun PdfViewerScreen(
                                     cm.setPrimaryClip(ClipData.newPlainText("OEM Part Number", part.oemNumber))
                                     onShowMessage("Copied ${part.oemNumber}")
                                 }) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy OEM number", tint = ForestGreen)
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy OEM number", tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
