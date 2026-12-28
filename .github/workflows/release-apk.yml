@@ -1,0 +1,94 @@
+name: Build Signed Release APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release-apk:
+    runs-on: ubuntu-latest
+
+    env:
+      KEYSTORE_PATH: ${{ github.workspace }}/release.keystore
+      STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+      KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Install Android 37 SDK & accept licenses
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          SDKMANAGER="$(command -v sdkmanager || ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager | sort -V | tail -n 1)"
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "build-tools;37.0.0" "platforms;android-37.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Validate secrets and decode release keystore
+        run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::Release signing secrets are missing. Set RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD and RELEASE_KEY_PASSWORD."
+            exit 1
+          fi
+          echo "$RELEASE_KEYSTORE_BASE64" | tr -d '\r\n[:space:]' | base64 -d > "$KEYSTORE_PATH"
+          if ! keytool -list -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias upload >/dev/null 2>&1; then
+            echo "::error::Release keystore could not be opened, or alias 'upload' is missing."
+            exit 1
+          fi
+          keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$STORE_PASSWORD" -alias upload | grep -E "Owner:|SHA1:|SHA256:" || true
+          [ -f .env ] || touch .env
+          chmod +x gradlew
+
+      - name: Build Signed Release APK
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK signature
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          APKSIGNER="$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "::error::apksigner not found in ANDROID_SDK_ROOT."
+            exit 1
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          cp "$APK" TurfParts-release.apk
+          ls -lh TurfParts-release.apk
+
+      - name: Upload signed release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TurfParts-Release-APK
+          path: TurfParts-release.apk
+          retention-days: 30
+
+      - name: Publish signed release APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest-release"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" TurfParts-release.apk --clobber
+            gh release edit "$TAG" --title "TurfParts (Latest Signed Release)" --notes "Signed release APK built from commit ${{ github.sha }}." --latest
+          else
+            gh release create "$TAG" TurfParts-release.apk \
+              --title "TurfParts (Latest Signed Release)" \
+              --notes "Signed release APK built from commit ${{ github.sha }}." \
+              --latest
+          fi
