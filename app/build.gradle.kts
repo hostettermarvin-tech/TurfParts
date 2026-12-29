@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.turfparts.krmzvx"
     minSdk = 24
     targetSdk = 37
-    versionCode = 5
-    versionName = "5.0"
+    versionCode = 6
+    versionName = "5.1"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -117,7 +117,7 @@ dependencies {
   // implementation(libs.androidx.credentials)
   // implementation(libs.androidx.credentials.play.services)
   // implementation(libs.googleid)
-  implementation(libs.firebase.appcheck.recaptcha)
+  implementation(libs.firebase.appcheck.playintegrity)
   implementation(libs.firebase.appcheck.debug)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)

@@ -16,6 +16,7 @@ import java.io.File
 class PdfRenderController(private val file: File) : Closeable {
 
     private val mutex = Mutex()
+    @Volatile private var closed = false
     private var fileDescriptor: ParcelFileDescriptor? = null
     private var renderer: PdfRenderer? = null
 
@@ -25,8 +26,9 @@ class PdfRenderController(private val file: File) : Closeable {
         private set
 
     suspend fun open(): Result<Int> = withContext(Dispatchers.IO) {
-        mutex.withLock {
+        withRenderer {
             runCatching {
+                check(!closed) { "PDF was closed." }
                 if (renderer != null) return@runCatching pageCount
                 if (!file.exists()) error("PDF file not found on device.")
                 val pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -41,13 +43,14 @@ class PdfRenderController(private val file: File) : Closeable {
 
     suspend fun renderPage(pageIndex: Int, targetWidthPx: Int = 1280): Bitmap? =
         withContext(Dispatchers.IO) {
-            mutex.withLock {
+            withRenderer {
+                if (closed) return@withRenderer null
                 val safeWidth = targetWidthPx.coerceIn(240, 2200)
                 val key = "$pageIndex@$safeWidth"
-                cache.get(key)?.let { if (!it.isRecycled) return@withLock it }
+                cache.get(key)?.let { if (!it.isRecycled) return@withRenderer it }
 
-                val pdfRenderer = renderer ?: return@withLock null
-                if (pageIndex < 0 || pageIndex >= pdfRenderer.pageCount) return@withLock null
+                val pdfRenderer = renderer ?: return@withRenderer null
+                if (pageIndex < 0 || pageIndex >= pdfRenderer.pageCount) return@withRenderer null
 
                 pdfRenderer.openPage(pageIndex).use { page ->
                     val scale = safeWidth.toFloat() / page.width.toFloat().coerceAtLeast(1f)
@@ -63,7 +66,28 @@ class PdfRenderController(private val file: File) : Closeable {
             }
         }
 
+    private suspend fun <T> withRenderer(block: () -> T): T = try {
+        mutex.withLock { block() }
+    } finally {
+        if (closed) releaseIfIdle()
+    }
+
+    /** Safe to call mid-render: whichever call finishes last releases the renderer. */
     override fun close() {
+        closed = true
+        releaseIfIdle()
+    }
+
+    private fun releaseIfIdle() {
+        if (!mutex.tryLock()) return
+        try {
+            release()
+        } finally {
+            mutex.unlock()
+        }
+    }
+
+    private fun release() {
         runCatching { cache.evictAll() }
         runCatching { renderer?.close() }
         runCatching { fileDescriptor?.close() }

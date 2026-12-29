@@ -119,7 +119,7 @@ fun FleetScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "${state.totalCount} numbered units Â· Offline PDFs",
+                            text = "${state.totalCount} numbered units · Offline PDFs",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -334,7 +334,7 @@ private fun FleetUnitCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "Â·",
+                            text = "·",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Icon(
@@ -391,7 +391,7 @@ private fun FleetUnitCard(
                                 )
                                 if (part.name.isNotBlank()) {
                                     Text(
-                                        text = "Â· ${part.name}",
+                                        text = "· ${part.name}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                                         maxLines = 1,
@@ -403,7 +403,7 @@ private fun FleetUnitCard(
                         }
                         if (matchedParts.size > 3) {
                             Text(
-                                text = "+${matchedParts.size - 3} more matching parts â€” open unit to see all",
+                                text = "+${matchedParts.size - 3} more matching parts — open unit to see all",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )

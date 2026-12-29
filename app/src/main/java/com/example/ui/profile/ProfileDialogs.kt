@@ -218,6 +218,7 @@ fun LogServiceDialog(
                         )
                         ExposedDropdownMenu(expanded = schedExpanded, onDismissRequest = { schedExpanded = false }) {
                             DropdownMenuItem(text = { Text("One-off / Unscheduled Repair") }, onClick = {
+                                if (serviceName == selectedSchedule?.serviceName) serviceName = ""
                                 selectedSchedule = null
                                 schedExpanded = false
                             })

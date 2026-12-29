@@ -8,6 +8,7 @@ import com.example.data.model.PdfDocumentInfo
 import com.example.data.model.ProfilePartItem
 import com.example.data.pdf.PdfRenderController
 import com.example.data.repository.EquipmentRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,6 +35,7 @@ class PdfViewerViewModel(
 ) : ViewModel() {
 
     private var controller: PdfRenderController? = null
+    private var openJob: Job? = null
 
     private val _uiState = MutableStateFlow(PdfViewerUiState())
     val uiState: StateFlow<PdfViewerUiState> = _uiState.asStateFlow()
@@ -43,7 +45,7 @@ class PdfViewerViewModel(
     }
 
     private fun loadContext() {
-        viewModelScope.launch {
+        openJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isLoading = true, errorMessage = null)
             val docs: List<PdfDocumentInfo>
             val parts: List<ProfilePartItem>
@@ -84,7 +86,8 @@ class PdfViewerViewModel(
 
     fun selectDocument(doc: PdfDocumentInfo) {
         if (_uiState.value.activeDocument?.id == doc.id && _uiState.value.renderedBitmap != null) return
-        viewModelScope.launch { openDocument(doc) }
+        openJob?.cancel()
+        openJob = viewModelScope.launch { openDocument(doc) }
     }
 
     private suspend fun openDocument(doc: PdfDocumentInfo) {
@@ -103,9 +106,9 @@ class PdfViewerViewModel(
 
         val file = repository.resolvePdfFile(doc.relativePath)
         val newController = PdfRenderController(file)
+        controller = newController
         newController.open()
             .onSuccess { count ->
-                controller = newController
                 _uiState.value = _uiState.value.copy(pageCount = count)
                 renderCurrentPage(0)
                 loadThumbnails(count)
@@ -134,6 +137,7 @@ class PdfViewerViewModel(
         val ctrl = controller ?: return
         _uiState.value = _uiState.value.copy(isLoading = true, currentPage = pageIndex)
         val bmp = ctrl.renderPage(pageIndex, targetWidthPx = 1500)
+        if (controller !== ctrl || _uiState.value.currentPage != pageIndex) return
         _uiState.value = _uiState.value.copy(
             isLoading = false,
             renderedBitmap = bmp,
@@ -150,7 +154,7 @@ class PdfViewerViewModel(
                     map[idx] = bmp
                 }
             }
-            _uiState.value = _uiState.value.copy(thumbnails = map)
+            if (controller === ctrl) _uiState.value = _uiState.value.copy(thumbnails = map)
         }
     }
 

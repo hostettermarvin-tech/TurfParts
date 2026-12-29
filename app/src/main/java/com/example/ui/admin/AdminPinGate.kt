@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -46,6 +47,9 @@ import com.example.ui.theme.OnForestGreenContainer
 import com.example.ui.theme.SageBorder
 import com.example.ui.theme.SoftSageSurface
 
+private const val MIN_PIN_LENGTH = 4
+private const val MAX_PIN_LENGTH = 6
+
 @Composable
 fun AdminPinGate(
     isDefaultPin: Boolean,
@@ -56,6 +60,19 @@ fun AdminPinGate(
 ) {
     val haptic = LocalHapticFeedback.current
     var enteredPin by remember { mutableStateOf("") }
+
+    fun submit() {
+        if (enteredPin.length < MIN_PIN_LENGTH) return
+        onSubmitPin(enteredPin)
+        enteredPin = ""
+    }
+
+    fun addDigit(digit: String) {
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        onClearError()
+        if (enteredPin.length < MAX_PIN_LENGTH) enteredPin += digit
+        if (enteredPin.length == MAX_PIN_LENGTH) submit()
+    }
 
     Column(
         modifier = modifier
@@ -112,7 +129,7 @@ fun AdminPinGate(
 
             // PIN dots
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                repeat(4) { idx ->
+                repeat(maxOf(MIN_PIN_LENGTH, enteredPin.length)) { idx ->
                     val filled = idx < enteredPin.length
                     Box(
                         modifier = Modifier
@@ -148,18 +165,7 @@ fun AdminPinGate(
                     ) {
                         row.forEach { digit ->
                             Surface(
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onClearError()
-                                    if (enteredPin.length < 4) {
-                                        val next = enteredPin + digit
-                                        enteredPin = next
-                                        if (next.length == 4) {
-                                            onSubmitPin(next)
-                                            enteredPin = ""
-                                        }
-                                    }
-                                },
+                                onClick = { addDigit(digit) },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(60.dp)
@@ -196,18 +202,7 @@ fun AdminPinGate(
                         }
                     }
                     Surface(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onClearError()
-                            if (enteredPin.length < 4) {
-                                val next = enteredPin + "0"
-                                enteredPin = next
-                                if (next.length == 4) {
-                                    onSubmitPin(next)
-                                    enteredPin = ""
-                                }
-                            }
-                        },
+                        onClick = { addDigit("0") },
                         modifier = Modifier
                             .weight(1f)
                             .height(60.dp)
@@ -236,6 +231,17 @@ fun AdminPinGate(
                             Icon(Icons.AutoMirrored.Rounded.Backspace, contentDescription = "Backspace")
                         }
                     }
+                }
+                Button(
+                    onClick = { submit() },
+                    enabled = enteredPin.length >= MIN_PIN_LENGTH,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("admin_pin_unlock"),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Text("Unlock")
                 }
             }
         }

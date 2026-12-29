@@ -18,12 +18,14 @@ import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.ui.res.painterResource
 import com.example.R
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,8 +49,10 @@ import com.example.ui.theme.WorkshopAmber
 import com.example.ui.theme.WorkshopAmberContainer
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 @DrawableRes
 fun equipmentIconRes(
@@ -91,6 +95,32 @@ fun formatCurrency(amount: Double): String =
 fun formatDateShort(millis: Long?): String {
     if (millis == null) return "Never"
     return SimpleDateFormat("MMM d, yyyy", Locale.US).format(Date(millis))
+}
+
+/** Date pickers return UTC midnight, which displays as the previous day in US time zones. */
+fun pickerDateToLocal(utcMillis: Long): Long {
+    val picked = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = utcMillis }
+    return Calendar.getInstance().apply {
+        clear()
+        set(picked.get(Calendar.YEAR), picked.get(Calendar.MONTH), picked.get(Calendar.DAY_OF_MONTH), 12, 0)
+    }.timeInMillis
+}
+
+data class PendingDelete(val title: String, val message: String, val onConfirm: () -> Unit)
+
+@Composable
+fun ConfirmDeleteDialog(pending: PendingDelete, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(pending.title) },
+        text = { Text(pending.message) },
+        confirmButton = {
+            TextButton(onClick = { pending.onConfirm(); onDismiss() }) {
+                Text("Delete", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
 }
 
 fun formatFileSize(bytes: Long): String = when {

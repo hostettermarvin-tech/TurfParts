@@ -89,6 +89,8 @@ import com.example.data.model.RuleTemplate
 import com.example.data.parts.BuyPartTarget
 import com.example.ui.ai.AiPartsLookupSheet
 import com.example.ui.components.CategoryAvatar
+import com.example.ui.components.ConfirmDeleteDialog
+import com.example.ui.components.PendingDelete
 import com.example.ui.components.formatCurrency
 import com.example.ui.components.formatFileSize
 import com.example.ui.parts.PartBuySheet
@@ -161,6 +163,7 @@ fun AdminScreen(
     var showPinDialog by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var showClearConfirm by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<PendingDelete?>(null) }
     var pendingPdfRuleId by remember { mutableStateOf<Long?>(null) }
 
     val filteredCatalogParts = remember(catalogParts, catalogSearchQuery) {
@@ -278,7 +281,12 @@ fun AdminScreen(
                     onPreviewPdf = onPreviewPdf,
                     onUnlinkPdf = { pdfId -> onUnlinkPdfFromRule(rule.id, pdfId) },
                     onSync = { onSyncRule(rule.id) },
-                    onDelete = { onDeleteRule(rule.id) }
+                    onDelete = {
+                        pendingDelete = PendingDelete(
+                            "Delete this rule?",
+                            "${rule.brand} ${rule.model} will no longer be available for generating units. Existing units are kept."
+                        ) { onDeleteRule(rule.id) }
+                    }
                 )
             }
         }
@@ -388,13 +396,13 @@ fun AdminScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(part.name, style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    text = "Part #: ${part.oemNumber}${if (part.altNumber.isNotBlank()) " Â· Alt ${part.altNumber}" else ""}",
+                                    text = "Part #: ${part.oemNumber}${if (part.altNumber.isNotBlank()) " · Alt ${part.altNumber}" else ""}",
                                     style = MonoStyles.PartNumber,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    "${part.partType} Â· ${formatCurrency(part.unitCost)} Â· ${part.supplier}",
+                                    "${part.partType} · ${formatCurrency(part.unitCost)} · ${part.supplier}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -415,7 +423,14 @@ fun AdminScreen(
                             IconButton(onClick = { editingPart = part; showPartDialog = true }) {
                                 Icon(Icons.Rounded.Edit, contentDescription = "Edit part", tint = MaterialTheme.colorScheme.primary)
                             }
-                            IconButton(onClick = { onDeleteCatalogPart(part.id) }) {
+                            IconButton(
+                                onClick = {
+                                    pendingDelete = PendingDelete(
+                                        "Delete catalog part?",
+                                        "${part.name} (${part.oemNumber}) will be removed from the master catalog."
+                                    ) { onDeleteCatalogPart(part.id) }
+                                }
+                            ) {
                                 Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete part", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
@@ -490,7 +505,7 @@ fun AdminScreen(
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = "${dataModeStatus.profileCount} Units Â· ${dataModeStatus.ruleCount} Rules Â· ${dataModeStatus.catalogPartCount} Parts Â· ${dataModeStatus.purchaseCount} Purchases Â· ${dataModeStatus.serviceLogCount} Service Logs",
+                            text = "${dataModeStatus.profileCount} Units · ${dataModeStatus.ruleCount} Rules · ${dataModeStatus.catalogPartCount} Parts · ${dataModeStatus.purchaseCount} Purchases · ${dataModeStatus.serviceLogCount} Service Logs",
                             style = MonoStyles.Metric,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -506,7 +521,7 @@ fun AdminScreen(
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Export JSON Backup (v2 Ready)")
+                            Text("Export JSON Snapshot")
                         }
                     }
                 }
@@ -527,13 +542,13 @@ fun AdminScreen(
                             Text("Offline PDF Vault", style = MaterialTheme.typography.titleSmall)
                         }
                         Text(
-                            "${vault.totalDocuments} PDF(s) stored locally Â· ${formatFileSize(vault.totalBytes)}",
+                            "${vault.totalDocuments} PDF(s) stored locally · ${formatFileSize(vault.totalBytes)}",
                             style = MonoStyles.Metric,
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            "${vault.importedCount} imported manual(s) Â· ${vault.generatedCount} generated breakdown sheet(s)" +
-                                if (vault.missingFilesCount > 0) " Â· ${vault.missingFilesCount} missing" else " Â· All verified",
+                            "${vault.importedCount} imported manual(s) · ${vault.generatedCount} generated breakdown sheet(s)" +
+                                if (vault.missingFilesCount > 0) " · ${vault.missingFilesCount} missing" else " · All verified",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -587,6 +602,8 @@ fun AdminScreen(
     }
 
     // Dialogs
+    pendingDelete?.let { ConfirmDeleteDialog(it, onDismiss = { pendingDelete = null }) }
+
     if (showRuleDialog) {
         RuleTemplateDialog(
             initial = editingRule,
@@ -690,12 +707,14 @@ private fun AutoGenerateCard(
     onGenerate: (Long, Int, Int, Double, Int?, Boolean, String, String, String, String, String) -> Unit,
     onCreateDirectFromSerial: (String, Long, String, String, Int?, String, Double, MeterUnit, String, String, String, String, String, Boolean) -> Unit
 ) {
-    var selectedCategory by remember(categories) { mutableStateOf(categories.firstOrNull()) }
+    var selectedCategoryId by remember { mutableStateOf<Long?>(null) }
+    val selectedCategory = categories.firstOrNull { it.id == selectedCategoryId } ?: categories.firstOrNull()
     var catExpanded by remember { mutableStateOf(false) }
     val matchingRules = remember(rules, selectedCategory) {
-        if (selectedCategory == null) rules else rules.filter { it.categoryId == selectedCategory!!.id }
+        if (selectedCategory == null) rules else rules.filter { it.categoryId == selectedCategory.id }
     }
-    var selectedRule by remember(matchingRules) { mutableStateOf(matchingRules.firstOrNull()) }
+    var selectedRuleId by remember { mutableStateOf<Long?>(null) }
+    val selectedRule = matchingRules.firstOrNull { it.id == selectedRuleId } ?: matchingRules.firstOrNull()
     var ruleExpanded by remember { mutableStateOf(false) }
 
     var serialText by remember { mutableStateOf("") }
@@ -716,8 +735,12 @@ private fun AutoGenerateCard(
         if (clean.length < 4 || isDecoding) return
         isDecoding = true
         decodeError = null
-        onDecodeSerial(clean, "", "") { res ->
+        decodedResult = null
+        useDirectFromDecoded = false
+        onDecodeSerial(clean, "", "") decoded@{ res ->
             isDecoding = false
+            // The serial was edited while the lookup ran, so this answer is for a different machine
+            if (serialText.trim().uppercase().replace(Regex("[\\s-]"), "") != clean) return@decoded
             res.onSuccess { decoded ->
                 decodedResult = decoded
                 if (decoded.modelYear != null) yearText = decoded.modelYear.toString()
@@ -730,7 +753,7 @@ private fun AutoGenerateCard(
                         )
                 }
                 if (matchedCat != null) {
-                    selectedCategory = matchedCat
+                    selectedCategoryId = matchedCat.id
                 }
                 val matchedRule = rules.firstOrNull { rule ->
                     decoded.brand.isNotBlank() && decoded.model.isNotBlank() &&
@@ -741,8 +764,8 @@ private fun AutoGenerateCard(
                         (matchedCat == null || rule.categoryId == matchedCat.id)
                 }
                 if (matchedRule != null) {
-                    selectedCategory = categories.firstOrNull { it.id == matchedRule.categoryId } ?: selectedCategory
-                    selectedRule = matchedRule
+                    selectedCategoryId = matchedRule.categoryId
+                    selectedRuleId = matchedRule.id
                     useDirectFromDecoded = false
                 } else {
                     useDirectFromDecoded = decoded.brand.isNotBlank() && decoded.model.isNotBlank()
@@ -789,7 +812,15 @@ private fun AutoGenerateCard(
             ) {
                 OutlinedTextField(
                     value = serialText,
-                    onValueChange = { serialText = it.uppercase() },
+                    onValueChange = {
+                        val next = it.uppercase()
+                        if (next != serialText) {
+                            decodedResult = null
+                            useDirectFromDecoded = false
+                            decodeError = null
+                        }
+                        serialText = next
+                    },
                     label = { Text("Serial # or VIN (auto-fill)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
@@ -845,7 +876,7 @@ private fun AutoGenerateCard(
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
-                            text = "${decoded.sourceLabel} Â· ${decoded.confidence}",
+                            text = "${decoded.sourceLabel} · ${decoded.confidence}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -859,7 +890,7 @@ private fun AutoGenerateCard(
                             decoded.engineSpec.takeIf { it.isNotBlank() }?.let { "Eng: $it" },
                             decoded.oilSpec.takeIf { it.isNotBlank() }?.let { "Oil: $it" },
                             decoded.fuelSpec.takeIf { it.isNotBlank() }?.let { "Fuel: $it" }
-                        ).joinToString(" Â· ")
+                        ).joinToString(" · ")
                         if (specs.isNotBlank()) {
                             Text(specs, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                         }
@@ -883,15 +914,15 @@ private fun AutoGenerateCard(
 
             ExposedDropdownMenuBox(expanded = catExpanded, onExpandedChange = { catExpanded = it }) {
                 OutlinedTextField(
-                    value = selectedCategory?.let { "${it.name} (${it.rangeStart}â€“${it.rangeEnd})" } ?: "No categories",
+                    value = selectedCategory?.let { "${it.name} (${it.rangeStart}–${it.rangeEnd})" } ?: "No categories",
                     onValueChange = {}, readOnly = true, label = { Text("1. Category") },
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = catExpanded) },
                     modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable), singleLine = true
                 )
                 ExposedDropdownMenu(expanded = catExpanded, onDismissRequest = { catExpanded = false }) {
                     categories.forEach { cat ->
-                        DropdownMenuItem(text = { Text("${cat.name} (${cat.rangeStart}â€“${cat.rangeEnd})") }, onClick = {
-                            selectedCategory = cat
+                        DropdownMenuItem(text = { Text("${cat.name} (${cat.rangeStart}–${cat.rangeEnd})") }, onClick = {
+                            selectedCategoryId = cat.id
                             catExpanded = false
                         })
                     }
@@ -909,7 +940,7 @@ private fun AutoGenerateCard(
                     ExposedDropdownMenu(expanded = ruleExpanded, onDismissRequest = { ruleExpanded = false }) {
                         matchingRules.forEach { rule ->
                             DropdownMenuItem(text = { Text("${rule.brand} ${rule.model}") }, onClick = {
-                                selectedRule = rule
+                                selectedRuleId = rule.id
                                 ruleExpanded = false
                             })
                         }
@@ -925,7 +956,7 @@ private fun AutoGenerateCard(
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text("Rule will auto-attach:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                             Text(
-                                "${rule.parts.size} parts  Â·  ${rule.pdfs.size} offline PDF(s)  Â·  ${rule.schedules.size} service schedule(s)",
+                                "${rule.parts.size} parts  ·  ${rule.pdfs.size} offline PDF(s)  ·  ${rule.schedules.size} service schedule(s)",
                                 style = MonoStyles.Metric,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
@@ -942,7 +973,7 @@ private fun AutoGenerateCard(
                 )
                 OutlinedTextField(
                     value = countText, onValueChange = { countText = it.filter { c -> c.isDigit() }.take(2) },
-                    label = { Text("Qty (1â€“20)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = { Text("Qty (1–20)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true, modifier = Modifier.weight(1f),
                     enabled = !useDirectFromDecoded
                 )
@@ -998,7 +1029,7 @@ private fun AutoGenerateCard(
                     if (useDirectFromDecoded && decoded != null && selectedCategory != null) {
                         onCreateDirectFromSerial(
                             startNumber.trim(),
-                            selectedCategory!!.id,
+                            selectedCategory.id,
                             decoded.brand,
                             decoded.model,
                             yearText.toIntOrNull() ?: decoded.modelYear,
@@ -1043,7 +1074,7 @@ private fun AutoGenerateCard(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text("Fetching Breakdown PDFâ€¦")
+                    Text("Fetching Breakdown PDF…")
                 } else {
                     Icon(Icons.Rounded.Add, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
@@ -1082,7 +1113,7 @@ private fun RuleCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("${rule.brand} ${rule.model}", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "${rule.categoryName} Â· ${rule.matchingProfileCount} unit(s)",
+                        "${rule.categoryName} · ${rule.matchingProfileCount} unit(s)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1096,7 +1127,7 @@ private fun RuleCard(
             }
 
             Text(
-                "${rule.parts.size} parts Â· ${rule.pdfs.size} PDF(s) Â· ${rule.schedules.size} schedule(s)",
+                "${rule.parts.size} parts · ${rule.pdfs.size} PDF(s) · ${rule.schedules.size} schedule(s)",
                 style = MonoStyles.Metric,
                 color = MaterialTheme.colorScheme.primary
             )

@@ -53,7 +53,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.io.File
-import java.util.concurrent.TimeUnit
 
 sealed interface ManualFetchOutcome {
     data class DownloadedOfficialPdf(
@@ -271,7 +270,7 @@ class EquipmentRepository(
     ) { parts, pdfLinks, docs ->
         val docMap = docs.associateBy { it.id }
         val partsText = parts.groupBy { it.profileId }.mapValues { (_, list) ->
-            list.joinToString(" ") { "${it.oemNumber} ${it.altNumber} ${it.name} ${it.supplier}" }
+            list.joinToString(" ") { "${it.oemNumber} ${it.altNumber} ${it.name} ${it.supplier} ${it.partType}" }
         }
         val pdfText = pdfLinks.groupBy { it.profileId }.mapValues { (_, list) ->
             list.mapNotNull { docMap[it.pdfDocumentId]?.title }.joinToString(" ")
@@ -404,19 +403,24 @@ class EquipmentRepository(
         adminPreferences.recordRecentUnit(profile.unitNumber)
     }
 
+    /** Applies a change to the stored row as it is now, so slow callers cannot overwrite newer edits. */
+    private suspend fun updateLatestProfile(
+        profileId: Long,
+        change: (EquipmentProfileEntity) -> EquipmentProfileEntity
+    ): EquipmentProfileEntity? = dataSource.runInTransaction {
+        dataSource.getProfileById(profileId)?.let(change)?.also { dataSource.saveProfile(it) }
+    }
+
     suspend fun updateProfileStatus(profileId: Long, status: EquipmentStatus) {
-        val current = dataSource.getProfileById(profileId) ?: return
-        dataSource.saveProfile(current.copy(status = status.name))
+        updateLatestProfile(profileId) { it.copy(status = status.name) }
     }
 
     suspend fun updateProfileMeter(profileId: Long, newReading: Double) {
-        val current = dataSource.getProfileById(profileId) ?: return
-        dataSource.saveProfile(current.copy(currentMeterReading = newReading.coerceAtLeast(0.0)))
+        updateLatestProfile(profileId) { it.copy(currentMeterReading = newReading.coerceAtLeast(0.0)) }
     }
 
     suspend fun updateProfileNotes(profileId: Long, notes: String, serial: String) {
-        val current = dataSource.getProfileById(profileId) ?: return
-        dataSource.saveProfile(current.copy(customNotes = notes.trim(), serialNumber = serial.trim()))
+        updateLatestProfile(profileId) { it.copy(customNotes = notes.trim(), serialNumber = serial.trim()) }
     }
 
     suspend fun saveCustomProfilePart(
@@ -431,10 +435,12 @@ class EquipmentRepository(
         quantity: Int,
         notes: String
     ) {
+        val existing = if (partId == 0L) null else dataSource.getProfileParts(profileId).firstOrNull { it.id == partId }
+        val base = existing ?: ProfilePartEntity(
+            id = partId, profileId = profileId, oemNumber = "", name = "", partType = partType
+        )
         dataSource.saveProfilePart(
-            ProfilePartEntity(
-                id = partId,
-                profileId = profileId,
+            base.copy(
                 oemNumber = oemNumber.trim(),
                 altNumber = altNumber.trim(),
                 name = name.trim(),
@@ -667,7 +673,7 @@ class EquipmentRepository(
             .ifBlank { knownPortal }
             .ifBlank { grounded.searchFallbackUrl.ifBlank { fallbackSearchUrl } }
         if (bestInitialPortal.isNotBlank() && bestInitialPortal != profile.sourceManualUrl) {
-            dataSource.saveProfile(profile.copy(sourceManualUrl = bestInitialPortal))
+            updateLatestProfile(profileId) { it.copy(sourceManualUrl = bestInitialPortal) }
         }
 
         // Step 2: Try downloading direct PDFs or 1-hop HTML manuals pages immediately
@@ -767,6 +773,7 @@ class EquipmentRepository(
                     )
                 )
                 dataSource.linkProfilePdf(profileId, docId, isCustomOverride = true, sortOrder = dataSource.getProfilePdfs(profileId).size)
+                removeOlderGeneratedCopies(profileId, meta.title, docId)
                 val docInfo = dataSource.getPdfDocumentById(docId)!!.toDomain(isCustomOverride = true, fileExists = true)
                 return ManualFetchOutcome.GeneratedFullOfflinePdf(
                     pdf = docInfo,
@@ -803,13 +810,14 @@ class EquipmentRepository(
             model = profile.model,
             modelYear = profile.modelYear
         ).ifBlank { fallbackSearchUrl }
-        val updatedProfile = profile.copy(
-            sourceManualUrl = resolvedPortal,
-            engineSpec = profile.engineSpec.ifBlank { manualResult.engineSpec },
-            oilSpec = profile.oilSpec.ifBlank { manualResult.oilSpec },
-            fuelSpec = profile.fuelSpec.ifBlank { manualResult.fuelSpec }
-        )
-        dataSource.saveProfile(updatedProfile)
+        val updatedProfile = updateLatestProfile(profileId) {
+            it.copy(
+                sourceManualUrl = resolvedPortal,
+                engineSpec = it.engineSpec.ifBlank { manualResult.engineSpec },
+                oilSpec = it.oilSpec.ifBlank { manualResult.oilSpec },
+                fuelSpec = it.fuelSpec.ifBlank { manualResult.fuelSpec }
+            )
+        } ?: return ManualFetchOutcome.Failed("This unit was removed before the PDF finished.")
 
         // Step 4: Try any additional candidate PDF URLs returned by the structured lookup
         val triedLower = initialCandidates.map { it.url.lowercase() }.toSet()
@@ -887,6 +895,7 @@ class EquipmentRepository(
         )
         val sortOrder = dataSource.getProfilePdfs(profileId).size
         dataSource.linkProfilePdf(profileId, docId, isCustomOverride = true, sortOrder = sortOrder)
+        removeOlderGeneratedCopies(profileId, meta.title, docId)
         val docInfo = dataSource.getPdfDocumentById(docId)!!.toDomain(isCustomOverride = true, fileExists = true)
         return ManualFetchOutcome.GeneratedFullOfflinePdf(
             pdf = docInfo,
@@ -908,7 +917,7 @@ class EquipmentRepository(
             modelYear = profile.modelYear
         )
         if (workingUrl.isNotBlank() && workingUrl != profile.sourceManualUrl) {
-            dataSource.saveProfile(profile.copy(sourceManualUrl = workingUrl))
+            updateLatestProfile(profileId) { it.copy(sourceManualUrl = workingUrl) }
         }
         return workingUrl
     }
@@ -1009,10 +1018,10 @@ class EquipmentRepository(
     ) {
         val qty = quantity.coerceAtLeast(1)
         val unit = unitCost.coerceAtLeast(0.0)
+        val existing = if (id == 0L) null else dataSource.getPurchasesForProfile(profileId).firstOrNull { it.id == id }
+        val base = existing ?: PartPurchaseEntity(id = id, profileId = profileId, oemNumber = "", partName = "")
         dataSource.savePurchase(
-            PartPurchaseEntity(
-                id = id,
-                profileId = profileId,
+            base.copy(
                 catalogPartId = catalogPartId,
                 oemNumber = oemNumber.trim(),
                 partName = partName.trim(),
@@ -1052,9 +1061,17 @@ class EquipmentRepository(
                 lastCompletedMeter = lastCompletedMeter,
                 lastCompletedAt = lastCompletedAt,
                 isCustomOverride = true
-            )
+            ).withStartingPoint(lastCompletedMeter ?: 0.0)
         )
     }
+
+    /** New schedules count from today (or the current meter) instead of from zero. */
+    private fun ProfileServiceScheduleEntity.withStartingPoint(currentMeter: Double) =
+        if (IntervalUnit.fromStored(intervalUnit) == IntervalUnit.DAYS) {
+            copy(lastCompletedAt = lastCompletedAt ?: System.currentTimeMillis())
+        } else {
+            copy(lastCompletedMeter = lastCompletedMeter ?: currentMeter)
+        }
 
     suspend fun deleteProfileSchedule(id: Long) = dataSource.deleteProfileSchedule(id)
 
@@ -1104,7 +1121,21 @@ class EquipmentRepository(
         }
     }
 
-    suspend fun deleteServiceLog(id: Long) = dataSource.deleteServiceLog(id)
+    suspend fun deleteServiceLog(profileId: Long, id: Long) = dataSource.runInTransaction<Unit> {
+        val logs = dataSource.getServiceLogsForProfile(profileId)
+        dataSource.deleteServiceLog(id)
+        val removed = logs.firstOrNull { it.id == id } ?: return@runInTransaction
+        val schedule = removed.scheduleId?.let { dataSource.getScheduleById(it) } ?: return@runInTransaction
+        if (schedule.lastCompletedAt != removed.serviceDate) return@runInTransaction
+        // Logs are newest first, so this falls back to the completion before the deleted one
+        val previous = logs.firstOrNull { it.id != id && it.scheduleId == schedule.id }
+        dataSource.saveProfileSchedule(
+            schedule.copy(
+                lastCompletedAt = previous?.serviceDate,
+                lastCompletedMeter = previous?.meterReading
+            )
+        )
+    }
 
     // --- PDF Import, Generation & Viewer Support ---
 
@@ -1165,8 +1196,36 @@ class EquipmentRepository(
         }
     }
 
-    suspend fun unlinkPdfFromRule(ruleId: Long, pdfId: Long) = dataSource.unlinkRulePdf(ruleId, pdfId)
-    suspend fun unlinkPdfFromProfile(profileId: Long, pdfId: Long) = dataSource.unlinkProfilePdf(profileId, pdfId)
+    suspend fun unlinkPdfFromRule(ruleId: Long, pdfId: Long) {
+        dataSource.unlinkRulePdf(ruleId, pdfId)
+        discardPdfIfUnused(pdfId)
+    }
+
+    suspend fun unlinkPdfFromProfile(profileId: Long, pdfId: Long) {
+        dataSource.unlinkProfilePdf(profileId, pdfId)
+        discardPdfIfUnused(pdfId)
+    }
+
+    private suspend fun discardPdfIfUnused(pdfId: Long) {
+        val inUse = dataSource.getAllProfilePdfs().any { it.pdfDocumentId == pdfId } ||
+            dataSource.getAllRulePdfs().any { it.pdfDocumentId == pdfId }
+        if (inUse) return
+        val doc = dataSource.getPdfDocumentById(pdfId) ?: return
+        dataSource.deletePdfDocument(pdfId)
+        pdfAssets.deleteLocalAsset(doc.relativePath)
+    }
+
+    /** Removes older generated copies of the same sheet so repeated taps do not pile up files. */
+    private suspend fun removeOlderGeneratedCopies(profileId: Long, title: String, keepPdfId: Long) {
+        dataSource.getProfilePdfs(profileId)
+            .filter { it.isCustomOverride && it.pdfDocumentId != keepPdfId }
+            .forEach { link ->
+                val doc = dataSource.getPdfDocumentById(link.pdfDocumentId)
+                if (doc != null && doc.title == title && PdfSource.fromStored(doc.source) == PdfSource.GENERATED) {
+                    unlinkPdfFromProfile(profileId, doc.id)
+                }
+            }
+    }
 
     suspend fun generatePrintableUnitPdf(profile: EquipmentProfileDetail): PdfDocumentInfo {
         val sheetParts = profile.parts.map {
@@ -1207,6 +1266,7 @@ class EquipmentRepository(
             )
         )
         dataSource.linkProfilePdf(profile.id, docId, isCustomOverride = true, sortOrder = profile.pdfs.size)
+        removeOlderGeneratedCopies(profile.id, meta.title, docId)
         return dataSource.getPdfDocumentById(docId)!!.toDomain(isCustomOverride = true, fileExists = true)
     }
 
@@ -1219,15 +1279,17 @@ class EquipmentRepository(
         rangeStart: Int,
         rangeEnd: Int
     ) {
-        val existingCount = dataSource.getAllCategories().size
+        val categories = dataSource.getAllCategories()
+        val base = categories.firstOrNull { it.id == id && id != 0L } ?: EquipmentCategoryEntity(
+            id = id, name = "", iconKey = iconKey, rangeStart = 1, rangeEnd = 1,
+            sortOrder = (categories.maxOfOrNull { it.sortOrder } ?: -1) + 1
+        )
         dataSource.saveCategory(
-            EquipmentCategoryEntity(
-                id = id,
+            base.copy(
                 name = name.trim(),
                 iconKey = iconKey,
                 rangeStart = rangeStart.coerceAtLeast(1),
-                rangeEnd = rangeEnd.coerceAtLeast(rangeStart.coerceAtLeast(1)),
-                sortOrder = existingCount
+                rangeEnd = rangeEnd.coerceAtLeast(rangeStart.coerceAtLeast(1))
             )
         )
     }
@@ -1241,18 +1303,21 @@ class EquipmentRepository(
         supplier: String,
         unitCost: Double,
         notes: String
-    ): Long = dataSource.saveCatalogPart(
-        PartCatalogEntity(
-            id = id,
-            oemNumber = oemNumber.trim(),
-            altNumber = altNumber.trim(),
-            name = name.trim(),
-            partType = partType,
-            supplier = supplier.trim(),
-            unitCost = unitCost.coerceAtLeast(0.0),
-            notes = notes.trim()
+    ): Long {
+        val existing = if (id == 0L) null else dataSource.getAllCatalogParts().firstOrNull { it.id == id }
+        val base = existing ?: PartCatalogEntity(id = id, oemNumber = "", name = "", partType = partType)
+        return dataSource.saveCatalogPart(
+            base.copy(
+                oemNumber = oemNumber.trim(),
+                altNumber = altNumber.trim(),
+                name = name.trim(),
+                partType = partType,
+                supplier = supplier.trim(),
+                unitCost = unitCost.coerceAtLeast(0.0),
+                notes = notes.trim()
+            )
         )
-    )
+    }
 
     suspend fun deleteCatalogPart(id: Long) = dataSource.deleteCatalogPart(id)
 
@@ -1269,19 +1334,32 @@ class EquipmentRepository(
         partsWithQty: List<Pair<Long, Int>>,
         schedules: List<Triple<String, Double, Pair<IntervalUnit, Double>>>
     ): Long = dataSource.runInTransaction {
-        val ruleId = dataSource.saveRuleTemplate(
-            RuleTemplateEntity(
-                id = id,
-                categoryId = categoryId,
-                brand = brand.trim(),
-                model = model.trim(),
-                engineSpec = engineSpec.trim(),
-                oilSpec = oilSpec.trim(),
-                fuelSpec = fuelSpec.trim(),
-                defaultMeterUnit = defaultMeterUnit.name,
-                notes = notes.trim()
-            )
+        val previous = if (id == 0L) null else dataSource.getRuleTemplateById(id)
+        val base = previous ?: RuleTemplateEntity(id = id, categoryId = categoryId, brand = "", model = "")
+        val updated = base.copy(
+            categoryId = categoryId,
+            brand = brand.trim(),
+            model = model.trim(),
+            engineSpec = engineSpec.trim(),
+            oilSpec = oilSpec.trim(),
+            fuelSpec = fuelSpec.trim(),
+            defaultMeterUnit = defaultMeterUnit.name,
+            notes = notes.trim()
         )
+        val ruleId = dataSource.saveRuleTemplate(updated)
+        // Units still holding the rule's old values follow the edit; units with their own values keep them
+        if (previous != null) {
+            fun follow(current: String, old: String, new: String) = if (current == old) new else current
+            dataSource.getProfilesByRuleId(ruleId).forEach { unit ->
+                val next = unit.copy(
+                    engineSpec = follow(unit.engineSpec, previous.engineSpec, updated.engineSpec),
+                    oilSpec = follow(unit.oilSpec, previous.oilSpec, updated.oilSpec),
+                    fuelSpec = follow(unit.fuelSpec, previous.fuelSpec, updated.fuelSpec),
+                    meterUnit = follow(unit.meterUnit, previous.defaultMeterUnit, updated.defaultMeterUnit)
+                )
+                if (next != unit) dataSource.saveProfile(next)
+            }
+        }
         dataSource.replaceRuleParts(
             ruleId,
             partsWithQty.map { (partId, qty) ->
@@ -1409,7 +1487,7 @@ class EquipmentRepository(
                         intervalUnit = rs.intervalUnit,
                         warningThreshold = rs.warningThreshold,
                         isCustomOverride = false
-                    )
+                    ).withStartingPoint(initialMeterReading.coerceAtLeast(0.0))
                 )
             }
             created.add(profileId to unitStr)
@@ -1418,9 +1496,9 @@ class EquipmentRepository(
     }
 
     /**
-     * Non-destructive rule sync: pushes updated specs, inherited parts, newly linked PDFs,
-     * and new default service schedules to all matching units while preserving purchase logs,
-     * service history, and per-unit custom overrides.
+     * Non-destructive rule sync: fills blank specs and pushes inherited parts, newly linked PDFs,
+     * and default service schedules to all matching units while preserving per-unit specs, purchase
+     * logs, service history, and custom overrides.
      */
     suspend fun syncRuleToMatchingProfiles(ruleId: Long): Int = dataSource.runInTransaction {
         val rule = dataSource.getRuleTemplateById(ruleId) ?: return@runInTransaction 0
@@ -1436,10 +1514,9 @@ class EquipmentRepository(
                     categoryId = rule.categoryId,
                     brand = rule.brand,
                     model = rule.model,
-                    engineSpec = rule.engineSpec,
-                    oilSpec = rule.oilSpec,
-                    fuelSpec = rule.fuelSpec,
-                    meterUnit = rule.defaultMeterUnit
+                    engineSpec = profile.engineSpec.ifBlank { rule.engineSpec },
+                    oilSpec = profile.oilSpec.ifBlank { rule.oilSpec },
+                    fuelSpec = profile.fuelSpec.ifBlank { rule.fuelSpec }
                 )
             )
             // Refresh inherited parts without touching custom overrides
@@ -1468,12 +1545,12 @@ class EquipmentRepository(
             rulePdfs.forEach { link ->
                 dataSource.linkProfilePdf(profile.id, link.pdfDocumentId, isCustomOverride = false, sortOrder = link.sortOrder)
             }
-            // Add any missing default service schedules without resetting existing progress
-            val existingSchedNames = dataSource.getSchedulesForProfile(profile.id)
-                .map { it.serviceName.lowercase() }
-                .toSet()
+            // Update inherited schedules and add missing ones without resetting existing progress
+            val existingByName = dataSource.getSchedulesForProfile(profile.id)
+                .associateBy { it.serviceName.lowercase() }
             ruleSchedules.forEach { rs ->
-                if (rs.serviceName.lowercase() !in existingSchedNames) {
+                val existing = existingByName[rs.serviceName.lowercase()]
+                if (existing == null) {
                     dataSource.saveProfileSchedule(
                         ProfileServiceScheduleEntity(
                             profileId = profile.id,
@@ -1483,7 +1560,18 @@ class EquipmentRepository(
                             intervalUnit = rs.intervalUnit,
                             warningThreshold = rs.warningThreshold,
                             isCustomOverride = false
-                        )
+                        ).withStartingPoint(profile.currentMeterReading)
+                    )
+                } else if (!existing.isCustomOverride) {
+                    val updated = existing.copy(
+                        ruleScheduleId = rs.id,
+                        intervalValue = rs.intervalValue,
+                        intervalUnit = rs.intervalUnit,
+                        warningThreshold = rs.warningThreshold
+                    )
+                    dataSource.saveProfileSchedule(
+                        if (existing.intervalUnit == rs.intervalUnit) updated
+                        else updated.withStartingPoint(profile.currentMeterReading)
                     )
                 }
             }
@@ -1508,6 +1596,13 @@ class EquipmentRepository(
         dataSource.wipeAllData()
         pdfAssets.clearAllAssets()
         adminPreferences.clearRecentUnits()
+        // Rules and units need a category, and the app has no screen for creating one
+        SeedDataFactory.defaultCategories().forEach { dataSource.saveCategory(it) }
+        dataSource.saveCategory(
+            EquipmentCategoryEntity(
+                name = "Rentals & Specialty", iconKey = "mower", rangeStart = 900, rangeEnd = 999, sortOrder = 6
+            )
+        )
     }
 
     // --- Mappers ---
@@ -1561,42 +1656,22 @@ class EquipmentRepository(
 
     private fun ProfileServiceScheduleEntity.toDomain(currentMeter: Double): ProfileServiceSchedule {
         val unit = IntervalUnit.fromStored(intervalUnit)
-        val now = System.currentTimeMillis()
-        val (nextDue, remaining, progress, status) = if (unit == IntervalUnit.DAYS) {
-            val baseAt = lastCompletedAt ?: now
-            val dueMillis = baseAt + TimeUnit.DAYS.toMillis(intervalValue.toLong())
-            val elapsedDays = TimeUnit.MILLISECONDS.toDays((now - baseAt).coerceAtLeast(0L)).toDouble()
-            val remDays = TimeUnit.MILLISECONDS.toDays(dueMillis - now).toDouble()
-            val prog = (elapsedDays / intervalValue.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
-            val st = when {
-                lastCompletedAt == null -> ServiceScheduleStatus.DUE_SOON
-                remDays <= 0.0 -> ServiceScheduleStatus.OVERDUE
-                remDays <= warningThreshold -> ServiceScheduleStatus.DUE_SOON
-                else -> ServiceScheduleStatus.ON_TRACK
-            }
-            Quad(intervalValue, remDays, prog, st)
-        } else {
-            val baseMeter = lastCompletedMeter ?: 0.0
-            val dueMeter = baseMeter + intervalValue
-            val rem = dueMeter - currentMeter
-            val elapsed = (currentMeter - baseMeter).coerceAtLeast(0.0)
-            val prog = (elapsed / intervalValue.coerceAtLeast(1.0)).toFloat().coerceIn(0f, 1f)
-            val st = when {
-                rem <= 0.0 -> ServiceScheduleStatus.OVERDUE
-                rem <= warningThreshold -> ServiceScheduleStatus.DUE_SOON
-                else -> ServiceScheduleStatus.ON_TRACK
-            }
-            Quad(dueMeter, rem, prog, st)
-        }
+        val computed = computeScheduleProgress(
+            intervalUnit = unit,
+            intervalValue = intervalValue,
+            warningThreshold = warningThreshold,
+            lastCompletedAt = lastCompletedAt,
+            lastCompletedMeter = lastCompletedMeter,
+            currentMeter = currentMeter,
+            now = System.currentTimeMillis()
+        )
         return ProfileServiceSchedule(
             id = id, syncId = syncId, profileId = profileId, ruleScheduleId = ruleScheduleId,
             serviceName = serviceName, intervalValue = intervalValue, intervalUnit = unit,
             warningThreshold = warningThreshold, lastCompletedAt = lastCompletedAt,
             lastCompletedMeter = lastCompletedMeter, isCustomOverride = isCustomOverride,
-            nextDueValue = nextDue, remainingValue = remaining,
-            progressFraction = progress, status = status
+            nextDueValue = computed.nextDue, remainingValue = computed.remaining,
+            progressFraction = computed.progress, status = computed.status
         )
     }
-
-    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 }

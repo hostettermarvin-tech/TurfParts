@@ -9,6 +9,7 @@ import com.example.data.model.MeterUnit
 import com.example.data.model.TempPurpose
 import com.example.data.repository.EquipmentRepository
 import com.example.data.repository.ManualFetchOutcome
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +25,8 @@ data class TempMachinesUiState(
     val suggestedUnitNumber: String = "903",
     val isCreating: Boolean = false,
     val isFetchingPdf: Boolean = false,
-    val statusBanner: String? = null
+    val statusBanner: String? = null,
+    val createError: String? = null
 )
 
 class TempMachinesViewModel(
@@ -36,6 +38,7 @@ class TempMachinesViewModel(
     private val isCreating = MutableStateFlow(false)
     private val isFetchingPdf = MutableStateFlow(false)
     private val statusBanner = MutableStateFlow<String?>(null)
+    private val createError = MutableStateFlow<String?>(null)
 
     init {
         refreshSuggestedUnit()
@@ -48,7 +51,8 @@ class TempMachinesViewModel(
         suggestedUnit,
         isCreating,
         isFetchingPdf,
-        statusBanner
+        statusBanner,
+        createError
     ) { values ->
         val purpose = values[0] as TempPurpose?
         @Suppress("UNCHECKED_CAST")
@@ -73,7 +77,8 @@ class TempMachinesViewModel(
             suggestedUnitNumber = nextUnit,
             isCreating = creating,
             isFetchingPdf = fetching,
-            statusBanner = banner
+            statusBanner = banner,
+            createError = values[7] as String?
         )
     }.stateIn(
         scope = viewModelScope,
@@ -83,6 +88,10 @@ class TempMachinesViewModel(
 
     fun selectPurpose(purpose: TempPurpose?) {
         selectedPurpose.value = if (selectedPurpose.value == purpose) null else purpose
+    }
+
+    fun clearCreateError() {
+        createError.value = null
     }
 
     fun dismissBanner() {
@@ -126,6 +135,7 @@ class TempMachinesViewModel(
         meterUnit: MeterUnit,
         purpose: TempPurpose,
         ownerOrVendor: String,
+        returnOrDueDate: Long?,
         notes: String,
         engineSpec: String,
         oilSpec: String,
@@ -134,11 +144,13 @@ class TempMachinesViewModel(
         autoFetchPdf: Boolean,
         onCreated: (Long) -> Unit
     ) {
+        if (isCreating.value) return
+        isCreating.value = true
+        statusBanner.value = null
+        createError.value = null
         viewModelScope.launch {
-            isCreating.value = true
-            statusBanner.value = null
-            try {
-                val id = repository.createTempMachine(
+            val id = try {
+                repository.createTempMachine(
                     unitNumber = unitNumber,
                     categoryId = categoryId,
                     brand = brand,
@@ -149,37 +161,46 @@ class TempMachinesViewModel(
                     meterUnit = meterUnit,
                     purpose = purpose,
                     ownerOrVendor = ownerOrVendor,
-                    returnOrDueDate = null,
+                    returnOrDueDate = returnOrDueDate,
                     notes = notes,
                     engineSpec = engineSpec,
                     oilSpec = oilSpec,
                     fuelSpec = fuelSpec,
                     sourceManualUrl = sourceManualUrl
                 )
-                refreshSuggestedUnit()
-                if (autoFetchPdf) {
-                    isFetchingPdf.value = true
-                    statusBanner.value = "Unit #$unitNumber created. Fetching full parts breakdown PDF…"
-                    val outcome = repository.fetchAndAttachFullBreakdownPdf(id)
-                    statusBanner.value = when (outcome) {
-                        is ManualFetchOutcome.DownloadedOfficialPdf ->
-                            "Attached official manufacturer PDF (${outcome.pdf.pageCount} pages) to Unit #$unitNumber."
-                        is ManualFetchOutcome.GeneratedFullOfflinePdf ->
-                            "Saved full ${outcome.pdf.pageCount}-page offline breakdown (${outcome.partCount} parts across ${outcome.sectionCount} assemblies) for Unit #$unitNumber."
-                        is ManualFetchOutcome.Failed ->
-                            "Unit #$unitNumber created. PDF fetch failed: ${outcome.message}"
-                    }
-                    isFetchingPdf.value = false
-                } else {
-                    statusBanner.value = "Added temporary Unit #$unitNumber."
-                }
-                onCreated(id)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                statusBanner.value = e.message ?: "Unable to create temporary machine."
+                createError.value = e.message ?: "Unable to create temporary machine."
+                return@launch
             } finally {
                 isCreating.value = false
-                isFetchingPdf.value = false
             }
+            refreshSuggestedUnit()
+            statusBanner.value = "Added temporary Unit #$unitNumber."
+            onCreated(id)
+            if (autoFetchPdf) fetchPdf(id, unitNumber)
+        }
+    }
+
+    private suspend fun fetchPdf(profileId: Long, unitNumber: String) {
+        isFetchingPdf.value = true
+        statusBanner.value = "Unit #$unitNumber created. Fetching full parts breakdown PDF…"
+        try {
+            statusBanner.value = when (val outcome = repository.fetchAndAttachFullBreakdownPdf(profileId)) {
+                is ManualFetchOutcome.DownloadedOfficialPdf ->
+                    "Attached official manufacturer PDF (${outcome.pdf.pageCount} pages) to Unit #$unitNumber."
+                is ManualFetchOutcome.GeneratedFullOfflinePdf ->
+                    "Saved full ${outcome.pdf.pageCount}-page offline breakdown (${outcome.partCount} parts across ${outcome.sectionCount} assemblies) for Unit #$unitNumber."
+                is ManualFetchOutcome.Failed ->
+                    "Unit #$unitNumber created. PDF fetch failed: ${outcome.message}"
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            statusBanner.value = "Unit #$unitNumber created. PDF fetch failed: ${e.message ?: "unknown error"}"
+        } finally {
+            isFetchingPdf.value = false
         }
     }
 

@@ -23,6 +23,14 @@ class DataSnapshotExporter(
         root.put("storageMode", "LOCAL_ONLY_V1")
         root.put("targetImportEndpoint", "/api/v1/import-snapshot")
 
+        val categorySync = dataSource.getAllCategories().associate { it.id to it.syncId }
+        val catalogSync = dataSource.getAllCatalogParts().associate { it.id to it.syncId }
+        val pdfSync = dataSource.getAllPdfDocuments().associate { it.id to it.syncId }
+        val ruleSync = dataSource.getAllRuleTemplates().associate { it.id to it.syncId }
+        val profileSync = dataSource.getAllProfiles().associate { it.id to it.syncId }
+        val scheduleSync = dataSource.getAllProfileSchedules().associate { it.id to it.syncId }
+        fun Map<Long, String>.ref(id: Long?): Any = id?.let { this[it] } ?: JSONObject.NULL
+
         val categories = JSONArray()
         dataSource.getAllCategories().forEach {
             categories.put(JSONObject().apply {
@@ -61,6 +69,7 @@ class DataSnapshotExporter(
         dataSource.getAllRuleTemplates().forEach {
             rules.put(JSONObject().apply {
                 put("syncId", it.syncId); put("categoryId", it.categoryId)
+                put("categorySyncId", categorySync.ref(it.categoryId))
                 put("brand", it.brand); put("model", it.model)
                 put("engineSpec", it.engineSpec); put("oilSpec", it.oilSpec); put("fuelSpec", it.fuelSpec)
                 put("defaultMeterUnit", it.defaultMeterUnit); put("notes", it.notes)
@@ -74,6 +83,7 @@ class DataSnapshotExporter(
             profiles.put(JSONObject().apply {
                 put("syncId", it.syncId); put("unitNumber", it.unitNumber)
                 put("categoryId", it.categoryId); put("ruleId", it.ruleId ?: JSONObject.NULL)
+                put("categorySyncId", categorySync.ref(it.categoryId)); put("ruleSyncId", ruleSync.ref(it.ruleId))
                 put("brand", it.brand); put("model", it.model); put("serialNumber", it.serialNumber)
                 put("modelYear", it.modelYear ?: JSONObject.NULL); put("status", it.status)
                 put("currentMeterReading", it.currentMeterReading); put("meterUnit", it.meterUnit)
@@ -90,9 +100,11 @@ class DataSnapshotExporter(
         root.put("equipmentProfiles", profiles)
 
         val purchases = JSONArray()
-        dataSource.getAllPurchases().forEach {
+        dataSource.getAllPurchases().filter { it.profileId in profileSync }.forEach {
             purchases.put(JSONObject().apply {
                 put("syncId", it.syncId); put("profileId", it.profileId)
+                put("profileSyncId", profileSync.ref(it.profileId))
+                put("catalogPartSyncId", catalogSync.ref(it.catalogPartId))
                 put("oemNumber", it.oemNumber); put("partName", it.partName)
                 put("quantity", it.quantity); put("unitCost", it.unitCost); put("totalCost", it.totalCost)
                 put("supplier", it.supplier); put("invoiceOrPoNumber", it.invoiceOrPoNumber)
@@ -103,9 +115,10 @@ class DataSnapshotExporter(
         root.put("partPurchases", purchases)
 
         val schedules = JSONArray()
-        dataSource.getAllProfileSchedules().forEach {
+        dataSource.getAllProfileSchedules().filter { it.profileId in profileSync }.forEach {
             schedules.put(JSONObject().apply {
                 put("syncId", it.syncId); put("profileId", it.profileId)
+                put("profileSyncId", profileSync.ref(it.profileId))
                 put("serviceName", it.serviceName); put("intervalValue", it.intervalValue)
                 put("intervalUnit", it.intervalUnit); put("warningThreshold", it.warningThreshold)
                 put("lastCompletedAt", it.lastCompletedAt ?: JSONObject.NULL)
@@ -117,9 +130,11 @@ class DataSnapshotExporter(
         root.put("serviceSchedules", schedules)
 
         val logs = JSONArray()
-        dataSource.getAllServiceLogs().forEach {
+        dataSource.getAllServiceLogs().filter { it.profileId in profileSync }.forEach {
             logs.put(JSONObject().apply {
                 put("syncId", it.syncId); put("profileId", it.profileId)
+                put("profileSyncId", profileSync.ref(it.profileId))
+                put("scheduleSyncId", scheduleSync.ref(it.scheduleId))
                 put("serviceName", it.serviceName); put("serviceDate", it.serviceDate)
                 put("meterReading", it.meterReading); put("technician", it.technician)
                 put("partsUsedSummary", it.partsUsedSummary)
@@ -128,6 +143,60 @@ class DataSnapshotExporter(
             })
         }
         root.put("serviceLogs", logs)
+
+        val ruleParts = JSONArray()
+        dataSource.getAllRuleParts().filter { it.ruleId in ruleSync && it.partId in catalogSync }.forEach {
+            ruleParts.put(JSONObject().apply {
+                put("syncId", it.syncId); put("ruleSyncId", ruleSync.ref(it.ruleId))
+                put("catalogPartSyncId", catalogSync.ref(it.partId)); put("quantity", it.quantity)
+                put("updatedAt", it.updatedAt)
+            })
+        }
+        root.put("ruleParts", ruleParts)
+
+        val rulePdfs = JSONArray()
+        dataSource.getAllRulePdfs().filter { it.ruleId in ruleSync && it.pdfDocumentId in pdfSync }.forEach {
+            rulePdfs.put(JSONObject().apply {
+                put("syncId", it.syncId); put("ruleSyncId", ruleSync.ref(it.ruleId))
+                put("pdfSyncId", pdfSync.ref(it.pdfDocumentId)); put("sortOrder", it.sortOrder)
+                put("updatedAt", it.updatedAt)
+            })
+        }
+        root.put("rulePdfs", rulePdfs)
+
+        val ruleSchedules = JSONArray()
+        dataSource.getAllRuleSchedules().filter { it.ruleId in ruleSync }.forEach {
+            ruleSchedules.put(JSONObject().apply {
+                put("syncId", it.syncId); put("ruleSyncId", ruleSync.ref(it.ruleId))
+                put("serviceName", it.serviceName); put("intervalValue", it.intervalValue)
+                put("intervalUnit", it.intervalUnit); put("warningThreshold", it.warningThreshold)
+                put("updatedAt", it.updatedAt)
+            })
+        }
+        root.put("ruleServiceSchedules", ruleSchedules)
+
+        val profileParts = JSONArray()
+        dataSource.getAllProfileParts().filter { it.profileId in profileSync }.forEach {
+            profileParts.put(JSONObject().apply {
+                put("syncId", it.syncId); put("profileSyncId", profileSync.ref(it.profileId))
+                put("catalogPartSyncId", catalogSync.ref(it.catalogPartId))
+                put("oemNumber", it.oemNumber); put("altNumber", it.altNumber); put("name", it.name)
+                put("partType", it.partType); put("supplier", it.supplier); put("unitCost", it.unitCost)
+                put("quantity", it.quantity); put("notes", it.notes)
+                put("isCustomOverride", it.isCustomOverride); put("updatedAt", it.updatedAt)
+            })
+        }
+        root.put("profileParts", profileParts)
+
+        val profilePdfs = JSONArray()
+        dataSource.getAllProfilePdfs().filter { it.profileId in profileSync && it.pdfDocumentId in pdfSync }.forEach {
+            profilePdfs.put(JSONObject().apply {
+                put("syncId", it.syncId); put("profileSyncId", profileSync.ref(it.profileId))
+                put("pdfSyncId", pdfSync.ref(it.pdfDocumentId)); put("sortOrder", it.sortOrder)
+                put("isCustomOverride", it.isCustomOverride); put("updatedAt", it.updatedAt)
+            })
+        }
+        root.put("profilePdfs", profilePdfs)
 
         root.toString(2)
     }

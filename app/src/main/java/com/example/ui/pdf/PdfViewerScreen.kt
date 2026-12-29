@@ -238,9 +238,9 @@ fun PdfViewerScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         val meta = buildString {
-                            if (state.unitLabel.isNotBlank()) append("${state.unitLabel} Â· ")
+                            if (state.unitLabel.isNotBlank()) append("${state.unitLabel} · ")
                             append("Offline Ready")
-                            state.activeDocument?.let { append(" Â· ${formatFileSize(it.fileSizeBytes)}") }
+                            state.activeDocument?.let { append(" · ${formatFileSize(it.fileSizeBytes)}") }
                         }
                         Text(
                             text = meta,
@@ -269,7 +269,7 @@ fun PdfViewerScreen(
                     IconButton(onClick = {
                         onBuildExternalIntent()?.let { intent ->
                             runCatching { context.startActivity(intent) }
-                                .onFailure { onShowMessage("No external PDF app installed â€” use built-in viewer.") }
+                                .onFailure { onShowMessage("No external PDF app installed — use built-in viewer.") }
                         }
                     }) {
                         Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = "Open Externally", tint = Color.White)
@@ -352,7 +352,7 @@ fun PdfViewerScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = if (state.pageCount > 0) "Page ${state.currentPage + 1} / ${state.pageCount}" else "â€”",
+                                text = if (state.pageCount > 0) "Page ${state.currentPage + 1} / ${state.pageCount}" else "—",
                                 style = MonoStyles.Metric,
                                 color = Color.White
                             )
@@ -522,7 +522,7 @@ fun PdfViewerScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(part.name, style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        text = "OEM: ${part.oemNumber}  Â·  Qty x${part.quantity}",
+                                        text = "OEM: ${part.oemNumber}  ·  Qty x${part.quantity}",
                                         style = MonoStyles.Metric,
                                         color = MaterialTheme.colorScheme.primary
                                     )

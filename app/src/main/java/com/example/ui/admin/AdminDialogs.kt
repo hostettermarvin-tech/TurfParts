@@ -130,6 +130,14 @@ fun RuleTemplateDialog(
         mutableStateOf(initial?.schedules?.firstOrNull()?.serviceName ?: "Routine Oil & Filter Service")
     }
 
+    val firstSchedule = initial?.schedules?.firstOrNull()
+    val serviceUnit = when {
+        firstSchedule != null && (firstSchedule.intervalUnit == IntervalUnit.DAYS || meterUnit == initial.defaultMeterUnit) ->
+            firstSchedule.intervalUnit
+        meterUnit == MeterUnit.MILES -> IntervalUnit.MILES
+        else -> IntervalUnit.HOURS
+    }
+
     val selectedPartIds = remember {
         mutableStateMapOf<Long, Int>().apply {
             initial?.parts?.forEach { put(it.part.id, it.quantity) }
@@ -172,14 +180,14 @@ fun RuleTemplateDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MeterUnit.entries.forEach { mu ->
                         TextButton(onClick = { meterUnit = mu }) {
-                            Text(if (meterUnit == mu) "â— ${mu.label}" else "â—‹ ${mu.label}", color = MaterialTheme.colorScheme.primary)
+                            Text(if (meterUnit == mu) "● ${mu.label}" else "○ ${mu.label}", color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
                 OutlinedTextField(value = defaultServiceName, onValueChange = { defaultServiceName = it }, label = { Text("Default Service Interval") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     value = defaultServiceInterval, onValueChange = { defaultServiceInterval = it.filter { c -> c.isDigit() } },
-                    label = { Text("Every (${meterUnit.shortLabel})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    label = { Text("Every (${serviceUnit.shortLabel})") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth())
@@ -205,10 +213,13 @@ fun RuleTemplateDialog(
                 onClick = {
                     val catId = selectedCategory?.id ?: return@Button
                     val intVal = defaultServiceInterval.toDoubleOrNull()?.coerceAtLeast(5.0) ?: 100.0
-                    val intUnit = if (meterUnit == MeterUnit.MILES) IntervalUnit.MILES else IntervalUnit.HOURS
+                    val warning = firstSchedule
+                        ?.takeIf { it.intervalValue == intVal && it.intervalUnit == serviceUnit }
+                        ?.warningThreshold
+                        ?: (intVal * 0.15).coerceAtLeast(2.0)
                     val schedules = buildList {
                         if (defaultServiceName.isNotBlank()) {
-                            add(Triple(defaultServiceName, intVal, intUnit to (intVal * 0.15).coerceAtLeast(2.0)))
+                            add(Triple(defaultServiceName, intVal, serviceUnit to warning))
                         }
                         initial?.schedules?.drop(1)?.forEach {
                             add(Triple(it.serviceName, it.intervalValue, it.intervalUnit to it.warningThreshold))
@@ -251,7 +262,7 @@ fun ChangePinDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = current, onValueChange = { current = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Current PIN") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = newPin, onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("New PIN (4â€“6 digits)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = newPin, onValueChange = { newPin = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("New PIN (4–6 digits)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = confirm, onValueChange = { confirm = it.filter { c -> c.isDigit() }.take(6) }, label = { Text("Confirm New PIN") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), singleLine = true, modifier = Modifier.fillMaxWidth())
             }
         },

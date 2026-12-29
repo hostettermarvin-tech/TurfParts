@@ -40,6 +40,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -58,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -85,6 +88,7 @@ import com.example.ui.components.PdfReadyChip
 import com.example.ui.components.ServiceAlertBadge
 import com.example.ui.components.formatDateShort
 import com.example.ui.components.formatMeter
+import com.example.ui.components.pickerDateToLocal
 import com.example.ui.theme.ForestGreen
 import com.example.ui.theme.ForestGreenContainer
 import com.example.ui.theme.MonoStyles
@@ -135,7 +139,7 @@ fun TempMachinesScreen(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Rentals, winter servicing, and side jobs â€” no Admin PIN needed.",
+                        text = "Rentals, winter servicing, and side jobs — no Admin PIN needed.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -300,11 +304,17 @@ fun TempMachinesScreen(
             suggestedUnitNumber = state.suggestedUnitNumber,
             categories = state.categories,
             isBusy = state.isCreating,
+            errorMessage = state.createError,
             onDecodeSerial = { serial, hintBrand, hintModel, cb ->
                 viewModel.decodeSerial(serial, hintBrand, hintModel, cb)
             },
-            onDismiss = { if (!state.isCreating) showAddDialog = false },
-            onCreate = { unit, catId, brand, model, year, serial, meter, meterUnit, purpose, owner, notes, eng, oil, fuel, portal, autoFetch ->
+            onDismiss = {
+                if (!state.isCreating) {
+                    showAddDialog = false
+                    viewModel.clearCreateError()
+                }
+            },
+            onCreate = { unit, catId, brand, model, year, serial, meter, meterUnit, purpose, owner, dueDate, notes, eng, oil, fuel, portal, autoFetch ->
                 viewModel.createTempMachine(
                     unitNumber = unit,
                     categoryId = catId,
@@ -316,6 +326,7 @@ fun TempMachinesScreen(
                     meterUnit = meterUnit,
                     purpose = purpose,
                     ownerOrVendor = owner,
+                    returnOrDueDate = dueDate,
                     notes = notes,
                     engineSpec = eng,
                     oilSpec = oil,
@@ -436,7 +447,7 @@ private fun TempMachineCard(
                     val metaText = buildString {
                         if (profile.tempOwnerOrVendor.isNotBlank()) append(profile.tempOwnerOrVendor)
                         if (profile.currentMeterReading > 0) {
-                            if (isNotEmpty()) append(" Â· ")
+                            if (isNotEmpty()) append(" · ")
                             append("${formatMeter(profile.currentMeterReading)} ${profile.meterUnit.shortLabel}")
                         }
                     }.ifBlank { profile.categoryName }
@@ -537,6 +548,7 @@ private fun AddTempMachineDialog(
     suggestedUnitNumber: String,
     categories: List<EquipmentCategory>,
     isBusy: Boolean,
+    errorMessage: String?,
     onDecodeSerial: (String, String, String, (Result<SerialDecodeResult>) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onCreate: (
@@ -550,6 +562,7 @@ private fun AddTempMachineDialog(
         meterUnit: MeterUnit,
         purpose: TempPurpose,
         owner: String,
+        dueDate: Long?,
         notes: String,
         engineSpec: String,
         oilSpec: String,
@@ -565,6 +578,8 @@ private fun AddTempMachineDialog(
     var model by remember { mutableStateOf("") }
     var yearText by remember { mutableStateOf("") }
     var owner by remember { mutableStateOf("") }
+    var dueDate by remember { mutableStateOf<Long?>(null) }
+    var showDatePicker by remember { mutableStateOf(false) }
     var meterText by remember { mutableStateOf("0") }
     var meterUnit by remember { mutableStateOf(MeterUnit.HOURS) }
     var notes by remember { mutableStateOf("") }
@@ -591,7 +606,7 @@ private fun AddTempMachineDialog(
         if (clean.length < 4 || isDecoding) return
         isDecoding = true
         decodeError = null
-        decodeStatus = "Looking up serial / VIN detailsâ€¦"
+        decodeStatus = "Looking up serial / VIN details…"
         onDecodeSerial(clean, brand.trim(), model.trim()) { res ->
             isDecoding = false
             res.onSuccess { decoded ->
@@ -613,7 +628,7 @@ private fun AddTempMachineDialog(
                 decodeStatus = buildString {
                     append("${decoded.sourceLabel} (${decoded.confidence})")
                     if (decoded.duplicateUnitNumber != null) {
-                        append(" Â· Already on Unit #${decoded.duplicateUnitNumber}")
+                        append(" · Already on Unit #${decoded.duplicateUnitNumber}")
                     }
                     if (decoded.notes.isNotBlank()) append("\n${decoded.notes}")
                 }
@@ -807,6 +822,24 @@ private fun AddTempMachineDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = { showDatePicker = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("temp_due_date_button")
+                    ) {
+                        Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        val label = if (purpose == TempPurpose.RENTAL) "Return date" else "Target date"
+                        Text(dueDate?.let { "$label: ${formatDateShort(it)}" } ?: "$label (optional)")
+                    }
+                    if (dueDate != null) {
+                        IconButton(onClick = { dueDate = null }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear date")
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = meterText,
@@ -864,6 +897,9 @@ private fun AddTempMachineDialog(
                         )
                     }
                 }
+                if (errorMessage != null) {
+                    Text(errorMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
             }
         },
         confirmButton = {
@@ -880,6 +916,7 @@ private fun AddTempMachineDialog(
                         meterUnit,
                         purpose,
                         owner.trim(),
+                        dueDate,
                         notes.trim(),
                         engineSpec.trim(),
                         oilSpec.trim(),
@@ -907,6 +944,25 @@ private fun AddTempMachineDialog(
             TextButton(onClick = onDismiss, enabled = !isBusy) { Text("Cancel") }
         }
     )
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState()
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        dueDate = pickerState.selectedDateMillis?.let(::pickerDateToLocal)
+                        showDatePicker = false
+                    },
+                    enabled = pickerState.selectedDateMillis != null
+                ) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { showDatePicker = false }) { Text("Cancel") } }
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
 }
 
 private fun purposeIcon(purpose: TempPurpose): ImageVector = when (purpose) {

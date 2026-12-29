@@ -136,7 +136,7 @@ fun AiPartsLookupSheet(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Text(
-                    text = "Powered by Gemini via Firebase AI Logic (no API key required). Cost & availability are estimates â€” verify live dealer stock before ordering.",
+                    text = "Powered by Gemini via Firebase AI Logic (no API key required). Cost & availability are estimates — verify live dealer stock before ordering.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(10.dp)
@@ -216,7 +216,7 @@ fun AiPartsLookupSheet(
                                 strokeWidth = 2.5.dp
                             )
                             Column {
-                                Text("Searching parts & estimatesâ€¦", style = MaterialTheme.typography.titleSmall)
+                                Text("Searching parts & estimates…", style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     "Checking OEM cross-references and commercial pricing.",
                                     style = MaterialTheme.typography.bodySmall,
@@ -325,7 +325,7 @@ private fun AiSuggestionCard(
                     Text(item.partName, style = MaterialTheme.typography.titleSmall)
                     Text(
                         text = "Part #: ${item.oemNumber}" +
-                            if (item.altNumber.isNotBlank()) "  Â·  Alt: ${item.altNumber}" else "",
+                            if (item.altNumber.isNotBlank()) "  ·  Alt: ${item.altNumber}" else "",
                         style = MonoStyles.PartNumber,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
@@ -354,7 +354,7 @@ private fun AiSuggestionCard(
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(
-                        text = "Est. ${formatCurrency(item.estimatedLowUsd)}â€“${formatCurrency(item.estimatedHighUsd)}",
+                        text = "Est. ${formatCurrency(item.estimatedLowUsd)}–${formatCurrency(item.estimatedHighUsd)}",
                         style = MonoStyles.Metric,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)

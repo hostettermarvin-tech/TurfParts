@@ -402,27 +402,16 @@ class PartsAiService {
             estimated USD cost ranges, typical availability, recommended US suppliers, and fitment notes.
         """.trimIndent()
 
-        val (jsonText, usedModel) = runWithFallback(
-            primary = primaryModel,
-            fallback = fallbackModel,
-            primaryTimeoutMs = PRIMARY_TIMEOUT_MS,
-            fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
-        ) { model, name ->
-            val buffer = StringBuilder()
-            model.generateContentStream(prompt).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                }
-            }
-            buffer.toString() to name
+        return try {
+            runWithFallback(
+                primary = primaryModel,
+                fallback = fallbackModel,
+                primaryTimeoutMs = PRIMARY_TIMEOUT_MS,
+                fallbackTimeoutMs = FALLBACK_TIMEOUT_MS
+            ) { model, name -> parseResponse(streamModelText(model, prompt), name) }
+        } catch (e: JSONException) {
+            throw IllegalStateException("The AI answer could not be read. Please try again or use a more specific part query.", e)
         }
-
-        if (jsonText.isBlank()) {
-            error("Gemini returned an empty response. Please try a more specific part query.")
-        }
-
-        return parseResponse(jsonText, usedModel)
     }
 
     /**
@@ -642,19 +631,16 @@ class PartsAiService {
             appendLine("Decode what can be reliably determined and note any ambiguity transparently.")
         }.trim()
 
-        val (jsonText, _) = runWithFallback(
-            primary = serialPrimaryModel,
-            fallback = serialFallbackModel,
-            primaryTimeoutMs = 18_000L,
-            fallbackTimeoutMs = 22_000L
-        ) { model, name ->
-            streamModelText(model, prompt) to name
+        val root = try {
+            runWithFallback(
+                primary = serialPrimaryModel,
+                fallback = serialFallbackModel,
+                primaryTimeoutMs = 18_000L,
+                fallbackTimeoutMs = 22_000L
+            ) { model, _ -> extractCleanJsonObject(streamModelText(model, prompt)) }
+        } catch (e: JSONException) {
+            throw IllegalStateException("Could not decode serial number. Try adding a Brand hint.", e)
         }
-
-        if (jsonText.isBlank()) {
-            error("Could not decode serial number. Try adding a Brand hint.")
-        }
-        val root = extractCleanJsonObject(jsonText)
         val rawYear = root.optInt("modelYear", 0)
         return SerialDecodeAiResult(
             brand = root.optString("brand", "").trim(),
@@ -714,11 +700,11 @@ class PartsAiService {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!isTransientAiFailure(e)) {
+            if (e !is JSONException && e !is ResponseStoppedException && !isTransientAiFailure(e)) {
                 Log.e(TAG, "Non-transient Firebase AI error", e)
                 throw e
             }
-            Log.w(TAG, "Primary model hit transient error; trying fallback", e)
+            Log.w(TAG, "Primary model failed or returned unreadable output; trying fallback", e)
         }
         return withTimeout(fallbackTimeoutMs) {
             block(fallback, "gemini-3.5-flash-lite")
@@ -726,7 +712,7 @@ class PartsAiService {
     }
 
     private fun parseResponse(rawJson: String, modelUsed: String): AiPartsSearchResult {
-        val root = JSONObject(rawJson)
+        val root = extractCleanJsonObject(rawJson)
         val summary = root.optString("querySummary", "Parts research complete.")
         val marketTip = root.optString("marketTip", "")
         val suggestionsArray = root.optJSONArray("suggestions")
@@ -734,7 +720,7 @@ class PartsAiService {
 
         if (suggestionsArray != null) {
             for (i in 0 until suggestionsArray.length()) {
-                val obj = suggestionsArray.getJSONObject(i)
+                val obj = suggestionsArray.optJSONObject(i) ?: continue
                 val suppliersJson = obj.optJSONArray("recommendedSuppliers")
                 val suppliers = mutableListOf<String>()
                 if (suppliersJson != null) {

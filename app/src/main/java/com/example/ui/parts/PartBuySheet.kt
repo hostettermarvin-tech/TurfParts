@@ -3,6 +3,7 @@ package com.example.ui.parts
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -114,7 +115,7 @@ fun PartBuySheet(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = "Part #: ${target.oemNumber.ifBlank { "â€”" }}",
+                        text = "Part #: ${target.oemNumber.ifBlank { "—" }}",
                         style = MonoStyles.PartNumber,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold
@@ -191,5 +192,7 @@ private fun openExternal(context: Context, url: String) {
             addCategory(Intent.CATEGORY_BROWSABLE)
         }
         context.startActivity(intent)
+    }.onFailure {
+        Toast.makeText(context, "No browser is available to open this link.", Toast.LENGTH_LONG).show()
     }
 }

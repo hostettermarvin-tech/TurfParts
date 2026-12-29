@@ -275,7 +275,7 @@ fun KeypadScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
                                                 Text(
-                                                    text = "${unit.categoryName} Â· ${unit.partCount} parts",
+                                                    text = "${unit.categoryName} · ${unit.partCount} parts",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -301,7 +301,7 @@ fun KeypadScreen(
                                                 shape = RoundedCornerShape(999.dp)
                                             ) {
                                                 Text(
-                                                    text = "Temp Â· ${purpose.label}",
+                                                    text = "Temp · ${purpose.label}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                                                     fontWeight = FontWeight.SemiBold,

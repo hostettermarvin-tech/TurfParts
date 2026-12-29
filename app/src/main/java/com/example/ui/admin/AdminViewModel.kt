@@ -18,6 +18,7 @@ import com.example.data.model.RuleTemplate
 import com.example.data.repository.EquipmentRepository
 import com.example.data.repository.ManualFetchOutcome
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -123,7 +124,28 @@ class AdminViewModel(
         }
     }
 
+    private var createJob: Job? = null
+    private var suggestedForCategory: EquipmentCategory? = null
+
+    /** Runs one create at a time so a double tap cannot make extra units. */
+    private fun launchCreate(block: suspend () -> Unit) {
+        if (createJob?.isActive == true) return
+        createJob = viewModelScope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Creating profiles failed", e)
+                _message.value = e.message ?: "Unable to finish creating profiles."
+            } finally {
+                suggestedForCategory?.let { refreshSuggestedNumber(it) }
+            }
+        }
+    }
+
     fun refreshSuggestedNumber(category: EquipmentCategory) {
+        suggestedForCategory = category
         viewModelScope.launch {
             _suggestedStartNumber.value = repository.suggestNextUnitNumber(category).toString()
         }
@@ -154,7 +176,7 @@ class AdminViewModel(
         sourceManualUrlOverride: String = "",
         onGenerated: (List<String>) -> Unit
     ) {
-        viewModelScope.launch {
+        launchCreate {
             val created = repository.generateProfilesWithIdsFromRule(
                 ruleId = ruleId,
                 startUnitNumber = startUnitNumber,
@@ -171,12 +193,12 @@ class AdminViewModel(
             if (created.isEmpty()) {
                 _message.value = "No profiles were created."
                 onGenerated(emptyList())
-                return@launch
+                return@launchCreate
             }
             if (!autoFetchPdf) {
                 _message.value = "Generated ${labels.size} profile(s): ${labels.joinToString(", ") { "#$it" }}"
                 onGenerated(labels)
-                return@launch
+                return@launchCreate
             }
             fetchPdfsForCreatedProfiles(created, labels, onGenerated)
         }
@@ -199,32 +221,28 @@ class AdminViewModel(
         autoFetchPdf: Boolean,
         onGenerated: (List<String>) -> Unit
     ) {
-        viewModelScope.launch {
-            try {
-                val id = repository.createDirectFleetProfile(
-                    unitNumber = unitNumber,
-                    categoryId = categoryId,
-                    brand = brand,
-                    model = model,
-                    modelYear = modelYear,
-                    serialNumber = serialNumber,
-                    meterReading = initialMeter,
-                    meterUnit = meterUnit,
-                    engineSpec = engineSpec,
-                    oilSpec = oilSpec,
-                    fuelSpec = fuelSpec,
-                    notes = notes,
-                    sourceManualUrl = sourceManualUrl
-                )
-                val labels = listOf(unitNumber.trim())
-                if (!autoFetchPdf) {
-                    _message.value = "Created Unit #$unitNumber from serial decode."
-                    onGenerated(labels)
-                } else {
-                    fetchPdfsForCreatedProfiles(listOf(id to unitNumber.trim()), labels, onGenerated)
-                }
-            } catch (e: Exception) {
-                _message.value = e.message ?: "Unable to create profile."
+        launchCreate {
+            val id = repository.createDirectFleetProfile(
+                unitNumber = unitNumber,
+                categoryId = categoryId,
+                brand = brand,
+                model = model,
+                modelYear = modelYear,
+                serialNumber = serialNumber,
+                meterReading = initialMeter,
+                meterUnit = meterUnit,
+                engineSpec = engineSpec,
+                oilSpec = oilSpec,
+                fuelSpec = fuelSpec,
+                notes = notes,
+                sourceManualUrl = sourceManualUrl
+            )
+            val labels = listOf(unitNumber.trim())
+            if (!autoFetchPdf) {
+                _message.value = "Created Unit #$unitNumber from serial decode."
+                onGenerated(labels)
+            } else {
+                fetchPdfsForCreatedProfiles(listOf(id to unitNumber.trim()), labels, onGenerated)
             }
         }
     }
@@ -257,6 +275,7 @@ class AdminViewModel(
                 if (downloadedCount > 0) append(" · $downloadedCount official PDF(s)")
                 if (fallbackCount > 0) append(" · $fallbackCount full offline IPL PDF(s)")
                 if (failedCount > 0) append(" · $failedCount PDF failed ($lastError)")
+                if (created.size > 3) append(" · PDFs fetched for the first 3 only")
             }
             _message.value = summary
         } finally {

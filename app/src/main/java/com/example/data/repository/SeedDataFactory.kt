@@ -24,6 +24,15 @@ import java.util.concurrent.TimeUnit
 
 object SeedDataFactory {
 
+    fun defaultCategories(): List<EquipmentCategoryEntity> = listOf(
+        EquipmentCategoryEntity(name = "Trucks", iconKey = "truck", rangeStart = 100, rangeEnd = 199, sortOrder = 0),
+        EquipmentCategoryEntity(name = "Zero-Turn Mowers", iconKey = "mower", rangeStart = 200, rangeEnd = 299, sortOrder = 1),
+        EquipmentCategoryEntity(name = "Backpack Blowers", iconKey = "blower", rangeStart = 300, rangeEnd = 399, sortOrder = 2),
+        EquipmentCategoryEntity(name = "Hedge Shears", iconKey = "hedge", rangeStart = 400, rangeEnd = 499, sortOrder = 3),
+        EquipmentCategoryEntity(name = "String Trimmers", iconKey = "trimmer", rangeStart = 500, rangeEnd = 599, sortOrder = 4),
+        EquipmentCategoryEntity(name = "Chainsaws", iconKey = "chainsaw", rangeStart = 600, rangeEnd = 699, sortOrder = 5)
+    )
+
     suspend fun seedInitialFleet(
         dataSource: EquipmentDataSource,
         pdfAssets: PdfAssetProvider
@@ -32,24 +41,9 @@ object SeedDataFactory {
         fun daysAgo(days: Long) = now - TimeUnit.DAYS.toMillis(days)
 
         // 1. Categories with optional default number ranges
-        val trucksId = dataSource.saveCategory(
-            EquipmentCategoryEntity(name = "Trucks", iconKey = "truck", rangeStart = 100, rangeEnd = 199, sortOrder = 0)
-        )
-        val mowersId = dataSource.saveCategory(
-            EquipmentCategoryEntity(name = "Zero-Turn Mowers", iconKey = "mower", rangeStart = 200, rangeEnd = 299, sortOrder = 1)
-        )
-        val blowersId = dataSource.saveCategory(
-            EquipmentCategoryEntity(name = "Backpack Blowers", iconKey = "blower", rangeStart = 300, rangeEnd = 399, sortOrder = 2)
-        )
-        val hedgeId = dataSource.saveCategory(
-            EquipmentCategoryEntity(name = "Hedge Shears", iconKey = "hedge", rangeStart = 400, rangeEnd = 499, sortOrder = 3)
-        )
-        val trimmersId = dataSource.saveCategory(
-            EquipmentCategoryEntity(name = "String Trimmers", iconKey = "trimmer", rangeStart = 500, rangeEnd = 599, sortOrder = 4)
-        )
-        val chainsawsId = dataSource.saveCategory(
-            EquipmentCategoryEntity(name = "Chainsaws", iconKey = "chainsaw", rangeStart = 600, rangeEnd = 699, sortOrder = 5)
-        )
+        val (trucksId, mowersId, blowersId, hedgeId, trimmersId) =
+            defaultCategories().take(5).map { dataSource.saveCategory(it) }
+        val chainsawsId = dataSource.saveCategory(defaultCategories().last())
 
         // 2. Master Parts Catalog
         suspend fun addPart(

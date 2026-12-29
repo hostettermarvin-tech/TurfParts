@@ -215,7 +215,7 @@ class ProfileDetailViewModel(
 
     fun deleteServiceLog(id: Long) {
         viewModelScope.launch {
-            repository.deleteServiceLog(id)
+            repository.deleteServiceLog(profileId, id)
             _message.value = "Service log deleted"
         }
     }
@@ -268,6 +268,11 @@ class ProfileDetailViewModel(
                         _message.value = outcome.message
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Saving the parts breakdown PDF failed", e)
+                _message.value = e.message ?: "Could not save the parts breakdown PDF."
             } finally {
                 _isFetchingPdf.value = false
             }
@@ -291,6 +296,11 @@ class ProfileDetailViewModel(
                     .onFailure { err ->
                         _message.value = err.message ?: "Could not download PDF from that URL."
                     }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Importing PDF from URL failed", e)
+                _message.value = e.message ?: "Could not save PDF from that URL."
             } finally {
                 _isFetchingPdf.value = false
             }
