@@ -83,12 +83,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="latest-release"
+          VERSION="$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' app/build.gradle.kts)"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" TurfParts-release.apk --clobber
-            gh release edit "$TAG" --title "TurfParts (Latest Signed Release)" --notes "Signed release APK built from commit ${{ github.sha }}." --latest
+            gh release edit "$TAG" --title "TurfParts $VERSION (Latest Signed Release)" --notes "Signed release APK built from commit ${{ github.sha }}." --latest
           else
             gh release create "$TAG" TurfParts-release.apk \
-              --title "TurfParts (Latest Signed Release)" \
+              --title "TurfParts $VERSION (Latest Signed Release)" \
               --notes "Signed release APK built from commit ${{ github.sha }}." \
               --latest
           fi
